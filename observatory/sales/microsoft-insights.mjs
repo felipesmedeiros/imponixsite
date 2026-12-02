@@ -1,5 +1,6 @@
 import { downloadMicrosoftCsv } from './microsoft-sync.mjs';
 import { microsoftInsightsReports } from './report.mjs';
+import { groupByGame } from './model.mjs';
 import { fiveMinutes, oneDay, SalesSyncError, upstream, upstreamJson, utcMonth } from './sync-provider.mjs';
 
 const resource = 'https://manage.devcenter.microsoft.com';
@@ -95,9 +96,14 @@ export async function syncMicrosoftInsights(db, row, config, now, fetcher = fetc
 
   const text = await downloadMicrosoftCsv(execution.reportAccessSecureLink, fetcher);
   const months = [utcMonth(requestedAt, -2), utcMonth(requestedAt, -1), utcMonth(requestedAt)];
-  let reports;
-  try { reports = microsoftInsightsReports(text, months); } catch { throw new SalesSyncError('format'); }
-  return { payload: { queryId }, reports, complete: true, state: Object.keys(reports).length ? 'ready' : 'empty', nextAt: now + oneDay };
+  let daily;
+  try { daily = microsoftInsightsReports(text, months, { daily: true }); } catch { throw new SalesSyncError('format'); }
+  const days = Object.entries(daily);
+  const reports = Object.fromEntries(months.flatMap(month => {
+    const rows = days.filter(([day]) => day.startsWith(month)).flatMap(([, entries]) => entries);
+    return rows.length ? [[month, groupByGame(rows)]] : [];
+  }));
+  return { payload: { queryId }, reports, daily, complete: true, state: days.length ? 'ready' : 'empty', nextAt: now + oneDay };
 }
 
 function requestStage(path, input) {

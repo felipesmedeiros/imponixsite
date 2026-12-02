@@ -37,6 +37,8 @@ button.secondary:hover:not(:disabled) { border-color: var(--muted); }
 
 .filters, .import-fields { display: flex; flex-wrap: wrap; gap: 12px; }
 .filters { padding: 15px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.date-range { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.date-range button { min-height: 40px; }
 label { display: grid; gap: 6px; color: var(--muted); font-size: .875rem; font-weight: 600; }
 select, input { min-height: 40px; border: 1px solid #4b586e; border-radius: 6px; background: var(--surface); color: var(--text); padding: 7px 10px; }
 select { appearance: none; padding-right: 33px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 17px) 53%, calc(100% - 12px) 53%; background-size: 5px 5px; background-repeat: no-repeat; }
@@ -46,10 +48,10 @@ select { appearance: none; padding-right: 33px; background-image: linear-gradien
 
 .summary { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
 .metric, .panel { border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
-.metric { min-width: 0; padding: 15px 17px 19px; }
+.metric { min-width: 0; padding: 15px 17px 19px; container-type: inline-size; }
 .metric.emphasized { border-color: #875663; background: #282332; }
 .metric h2 { font-size: .875rem; color: var(--muted); font-weight: 600; margin: 0 0 11px; }
-.metric output { font-size: clamp(1.25rem, 2.5vw, 2.1rem); letter-spacing: -.045em; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.metric output { display: block; white-space: nowrap; font-size: min(2.1rem, calc(156cqi / var(--amount-length, 9))); letter-spacing: -.045em; font-weight: 750; font-variant-numeric: tabular-nums; }
 .partial-amount { display: block; margin-top: 2px; color: #ffd59f; font-size: .7rem; font-weight: 600; letter-spacing: normal; }
 .bar-row .partial-amount { display: inline; margin-inline-start: .4em; }
 .panel { padding: 22px; }

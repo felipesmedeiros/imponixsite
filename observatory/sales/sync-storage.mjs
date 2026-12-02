@@ -1,4 +1,4 @@
-import { createSalesTable } from './handler.mjs';
+import { createDailySalesTable, createSalesTable } from './handler.mjs';
 import { validateReport } from './model.mjs';
 
 const createTable = `CREATE TABLE IF NOT EXISTS sales_sync_state (
@@ -50,10 +50,10 @@ export async function rotateCredential(db, row, credential) {
 
 export async function finishSync(db, row, result, now) {
   const statements = [];
+  const insights = row.store === 'microsoft-insights';
+  const store = insights ? 'microsoft' : row.store;
   if (result.reports) {
     await db.prepare(createSalesTable).run();
-    const insights = row.store === 'microsoft-insights';
-    const store = insights ? 'microsoft' : row.store;
     const kind = insights ? row.store : store + '-api';
     const savedAt = new Date(now).toISOString();
     for (const [month, rows] of Object.entries(result.reports)) {
@@ -69,6 +69,21 @@ export async function finishSync(db, row, result, now) {
         ON CONFLICT (kind, store, month) DO UPDATE SET revision=sales_monthly_reports.revision+1,
         imported_at=excluded.imported_at, body=excluded.body WHERE sales_monthly_reports.body<>excluded.body`)
         .bind(kind, store, month, savedAt, JSON.stringify({ rows: report.rows }), row.store, row.lease));
+    }
+  }
+  if (result.daily) {
+    await db.prepare(createDailySalesTable).run();
+    const months = new Map();
+    for (const [day, rows] of Object.entries(result.daily)) {
+      const month = day.slice(0, 7);
+      if (!months.has(month)) months.set(month, {});
+      months.get(month)[day] = rows;
+    }
+    for (const [month, days] of months) {
+      statements.push(db.prepare(`INSERT INTO sales_daily_reports (store, month, body)
+        SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM sales_sync_state WHERE store=? AND lease=?)
+        ON CONFLICT (store, month) DO UPDATE SET body=excluded.body WHERE sales_daily_reports.body<>excluded.body`)
+        .bind(store, month, JSON.stringify(days), row.store, row.lease));
     }
   }
   statements.push(db.prepare(`UPDATE sales_sync_state SET payload=?, state=?, next_at=?,

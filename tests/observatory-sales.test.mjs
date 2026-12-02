@@ -4,7 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { parseReport, reportWithMapping } from '../observatory/sales/report.mjs';
-import { mergeSalesReports, summarizeReportedMetrics, sumMetrics } from '../observatory/sales/model.mjs';
+import { isSalesDay, mergeSalesReports, salesInRange, summarizeReportedMetrics, sumMetrics } from '../observatory/sales/model.mjs';
 
 const steam = [
   'report_month,product_id,product_name,paid_units,gross_sales_usd,refunds_usd,publisher_earnings_usd',
@@ -63,6 +63,20 @@ test('reported dashboard totals retain partial figures, confirmed zeroes and ent
   assert.deepEqual(summary.refunds, { value: 0, reported: 1, total: 3 });
   assert.deepEqual(summary.net, { value: null, reported: 0, total: 3 });
   assert.equal(sumMetrics(rows).earnings, null);
+});
+
+test('custom dates include both endpoints and never count a daily row again inside a complete statement month', () => {
+  const monthly = [{ store: 'steam', month: '2026-10' }, { store: 'steam', month: '2026-11' }];
+  const daily = [
+    { store: 'steam', month: '2026-11', day: '2026-11-01' },
+    { store: 'microsoft', month: '2026-11', day: '2026-11-30' },
+    { store: 'microsoft', month: '2026-12', day: '2026-12-02' },
+    { store: 'microsoft', month: '2026-12', day: '2026-12-03' },
+  ];
+  assert.deepEqual(salesInRange(monthly, daily, '2026-10-30', '2026-12-02'), [monthly[1], daily[1], daily[2]]);
+  assert.deepEqual(salesInRange(monthly, daily, '2026-12-02', '2026-12-02'), [daily[2]]);
+  assert.equal(isSalesDay('2026-02-29'), false);
+  assert.equal(isSalesDay('2028-02-29'), true);
 });
 
 test('the native Steam country CSV adds net figures without replacing statement totals', () => {

@@ -1,4 +1,4 @@
-import { countMetric, games, mergeSalesReports, metricKeys, metrics, moneyScale, nameKey, stores, summarizeReportedMetrics, sumMetrics } from './model.mjs';
+import { countMetric, games, includesMonth, isSalesDay, mergeSalesReports, metricKeys, metrics, moneyScale, nameKey, salesInRange, stores, summarizeReportedMetrics, sumMetrics } from './model.mjs';
 import { parseReport, reportWithMapping } from './report.mjs';
 
 const $ = id => document.getElementById(id);
@@ -7,6 +7,7 @@ const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD
 const copies = new Intl.NumberFormat('en-US');
 const monthFormat = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const dateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const dayFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const monthLabel = value => monthFormat.format(new Date(value + '-01T00:00:00Z'));
 const formatted = (key, value) => value == null ? '—' : countMetric(key) ? copies.format(value) : money.format(value / moneyScale);
 const storeKeys = Object.keys(stores);
@@ -17,6 +18,8 @@ gameOptions.id = 'known-games';
 dialog.append(gameOptions);
 
 let reports = [];
+let dateRange = null;
+let dateRequest = 0;
 let draft = null;
 let gameInputs = new Map();
 let reading = 0;
@@ -34,7 +37,9 @@ function isPartial(metric) {
 }
 
 function renderMetric(element, key, metric) {
-  element.textContent = formatted(key, metric?.value);
+  const value = formatted(key, metric?.value);
+  element.textContent = value;
+  if (element.matches('.metric output')) element.style.setProperty('--amount-length', value.length);
   if (metric && isPartial(metric)) {
     const coverage = el('span', 'Partial', 'partial-amount');
     coverage.title = `Reported in ${metric.reported} of ${metric.total} entries`;
@@ -74,31 +79,41 @@ function populateFilters() {
   const months = [...new Set(reports.map(report => report.month))].sort().reverse();
   const catalog = knownGames();
   period.replaceChildren(new Option('All imported months', ''), ...months.map(month => new Option(monthLabel(month), month)));
+  if (dateRange) period.add(new Option('Custom date range', 'custom'), 1);
   game.replaceChildren(new Option('All games', ''), ...catalog.map(([key, title]) => new Option(title, key)));
   gameOptions.replaceChildren(...catalog.map(([, title]) => new Option(title, title)));
-  period.value = months.includes(chosenMonth) ? chosenMonth : '';
+  period.value = dateRange ? 'custom' : months.includes(chosenMonth) ? chosenMonth : '';
   game.value = catalog.some(([key]) => key === chosenGame) ? chosenGame : '';
 }
 
 function renderTrend(sales, selectedStore) {
   const trend = $('trend');
   const metric = $('trend-metric').value;
+  const byDay = dateRange && sales.length && sales.every(report => report.day);
+  $('trend-title').textContent = byDay ? 'Sales by day' : 'Sales by month';
   $('trend-description').textContent = metric === 'gross' ? 'Reported sales before refunds, in USD.' : 'Store-reported net sales in USD.';
-  const months = [...new Set(sales.map(report => report.month))].sort().slice(-12);
-  if (!months.length) {
+  const periodFor = report => byDay ? report.day : report.month;
+  const periods = [...new Set(sales.map(periodFor))].sort().slice(byDay ? -31 : -12);
+  if (!periods.length) {
     trend.replaceChildren(el('p', 'No sales reports for this selection.', 'empty'));
     return;
   }
-  const values = new Map(sales.map(report => [report.month + report.store, summarizeReportedMetrics(report.rows)[metric]]));
+  const groups = new Map();
+  for (const report of sales) {
+    const key = periodFor(report) + report.store;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(...report.rows);
+  }
+  const values = new Map([...groups].map(([key, rows]) => [key, summarizeReportedMetrics(rows)[metric]]));
   let largest = 1;
   for (const summary of values.values()) largest = Math.max(Math.abs(summary.value ?? 0), largest);
-  trend.replaceChildren(...months.map(month => {
+  trend.replaceChildren(...periods.map(period => {
     const row = el('div', undefined, 'trend-row');
-    const date = el('time', monthLabel(month));
-    date.dateTime = month;
+    const date = el('time', byDay ? dayFormat.format(new Date(period + 'T00:00:00Z')) : monthLabel(period));
+    date.dateTime = period;
     const bars = el('div');
     for (const store of selectedStore ? [selectedStore] : storeKeys) {
-      const summary = values.get(month + store);
+      const summary = values.get(period + store);
       const value = summary?.value ?? null;
       const bar = el('div', undefined, 'bar-row ' + store);
       const track = el('div', undefined, 'bar-track');
@@ -189,19 +204,23 @@ function renderSources(selectedMonth) {
 
 function render() {
   const month = $('period').value, store = $('store').value, game = $('game').value;
-  const matching = reports.filter(report => (!month || report.month === month) && (!store || report.store === store));
-  const sales = mergeSalesReports(matching)
+  const matching = reports.filter(report => (dateRange || !month || report.month === month) && (!store || report.store === store));
+  const monthly = mergeSalesReports(matching);
+  const selected = dateRange ? salesInRange(monthly, dateRange.daily.filter(report => !store || report.store === store), dateRange.from, dateRange.to) : monthly;
+  const sales = selected
     .map(report => ({ ...report, rows: report.rows.filter(row => !game || nameKey(row.game) === game) }))
     .filter(report => report.rows.length);
   const rows = sales.flatMap(report => report.rows.map(row => ({ ...row, store: report.store })));
   const totals = summarizeReportedMetrics(rows);
   for (const key of metricKeys) renderMetric($(key), key, totals[key]);
   const coverage = sales.length ? 'Partial totals include only the reports that supplied a figure. A dash means no figure is available.' : 'Import a monthly sales report or connect a storefront to get started.';
-  status('notice', rows.length || !reports.length ? coverage : 'No sales reports match the selected filters.');
+  const rangeCoverage = 'Date ranges use daily figures for partial months. Older monthly statements are included when the whole month is selected.';
+  const message = dateRange ? (rows.length ? rangeCoverage + ' ' + coverage : 'No daily or complete monthly reports match the selected dates.') : coverage;
+  status('notice', dateRange || rows.length || !reports.length ? message : 'No sales reports match the selected filters.');
   renderTrend(sales, store);
   renderBreakdown(rows, game ? $('game').selectedOptions[0].textContent : '', game);
-  renderPayouts(matching.filter(report => report.kind === 'payout'));
-  renderSources(month);
+  renderPayouts(matching.filter(report => report.kind === 'payout' && (!dateRange || includesMonth(report.month, dateRange.from, dateRange.to))));
+  renderSources(dateRange ? '' : month);
 }
 
 async function request(init, path = api) {
@@ -224,6 +243,29 @@ async function load() {
   populateFilters();
   render();
   $('import-open').disabled = false;
+}
+
+async function applyDates(event) {
+  event.preventDefault();
+  const from = $('date-from').value, to = $('date-to').value;
+  if (!isSalesDay(from) || !isSalesDay(to) || from > to) {
+    status('notice', 'Choose a start date on or before the end date.', true);
+    return;
+  }
+  const requestId = ++dateRequest;
+  $('date-apply').disabled = true;
+  status('notice', 'Loading daily sales…');
+  try {
+    const { daily } = await request(undefined, api + '?' + new URLSearchParams({ from, to }));
+    if (requestId !== dateRequest) return;
+    dateRange = { from, to, daily };
+    populateFilters();
+    render();
+  } catch (error) {
+    if (requestId === dateRequest) status('notice', error.message, true);
+  } finally {
+    if (requestId === dateRequest) $('date-apply').disabled = false;
+  }
 }
 
 const syncApi = '/observatory/sales/api/sync';
@@ -399,6 +441,9 @@ async function save() {
     reports = reports.filter(item => item.kind !== report.kind || item.store !== report.store || item.month !== report.month);
     reports.push(result.report);
     reports.sort((a, b) => b.month.localeCompare(a.month) || a.store.localeCompare(b.store));
+    dateRange = null;
+    dateRequest++;
+    $('date-apply').disabled = false;
     populateFilters();
     $('period').value = report.month;
     $('store').value = '';
@@ -421,11 +466,21 @@ async function save() {
   }
 }
 
-for (const id of ['period', 'store', 'game', 'trend-metric']) $(id).addEventListener('change', render);
+for (const id of ['store', 'game', 'trend-metric']) $(id).addEventListener('change', render);
+$('period').addEventListener('change', () => {
+  if ($('period').value !== 'custom') {
+    dateRange = null;
+    dateRequest++;
+    $('date-apply').disabled = false;
+    populateFilters();
+  }
+  render();
+});
+$('date-range').addEventListener('submit', applyDates);
 $('import-open').addEventListener('click', () => {
   $('import-form').reset();
   if ($('store').value) $('import-store').value = $('store').value;
-  if ($('period').value) $('import-month').value = $('period').value;
+  if ($('period').value && !dateRange) $('import-month').value = $('period').value;
   resetReview();
   updateImportHelp();
   dialog.showModal();

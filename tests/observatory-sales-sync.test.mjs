@@ -200,6 +200,11 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
     const gsc = microsoft.find(row => row.game === 'Game Store Chronicle');
     assert.deepEqual({ units: gsc.units, gross: gsc.gross, earnings: gsc.earnings }, { units: 3, gross: 301235, earnings: 142500 });
     assert.equal(microsoft.find(row => row.game === 'NOEMA').units, 1);
+    const day = month + '-16';
+    const { daily } = await (await get('reports?from=' + day + '&to=' + day)).json();
+    assert.deepEqual(daily.map(report => [report.store, report.day, report.rows[0].game, report.rows[0].units]), [['microsoft', day, 'NOEMA', 1]]);
+    assert.equal((await get('reports?from=2026-02-30&to=2026-03-01')).status, 400);
+    assert.equal((await runtime.dispatchFetch('https://imponix.com' + api + 'reports?from=' + day + '&to=' + day)).status, 401);
     assert.equal(tokenCalls, 3);
     assert.equal(steamCalls, 3);
     assert.equal(exportCalls, 2);

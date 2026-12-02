@@ -22,6 +22,21 @@ export const countMetric = key => key === 'units' || key === 'netUnits';
 export const moneyScale = 10_000;
 export const nameKey = value => value.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\s]+/gu, '');
 export const isMonth = value => typeof value === 'string' && /^(?:20\d{2})-(?:0[1-9]|1[0-2])$/.test(value);
+export const isSalesDay = value => typeof value === 'string' && isMonth(value.slice(0, 7))
+  && /^\d{4}-\d{2}-(?:0[1-9]|[12]\d|3[01])$/.test(value)
+  && new Date(value).toISOString().slice(0, 10) === value;
+
+export function includesMonth(month, from, to) {
+  const [year, number] = month.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
+  return from <= month + '-01' && to >= lastDay;
+}
+
+export function salesInRange(monthly, daily, from, to) {
+  const complete = monthly.filter(({ month }) => includesMonth(month, from, to));
+  const covered = new Set(complete.map(({ store, month }) => store + month));
+  return complete.concat(daily.filter(({ store, month, day }) => day >= from && day <= to && !covered.has(store + month)));
+}
 
 export function matchingGame(store, productId, productName) {
   const name = nameKey(productName);

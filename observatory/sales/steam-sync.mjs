@@ -105,5 +105,5 @@ export async function syncSteam(payload, key, now, fetcher = fetch) {
   }
   state.cursor = job.cursor;
   delete state.pending;
-  return { payload: state, reports, complete: true, state: 'ready', nextAt: now + oneDay };
+  return { payload: state, reports, daily: state.days, complete: true, state: 'ready', nextAt: now + oneDay };
 }

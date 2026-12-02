@@ -1,4 +1,4 @@
-import { groupByGame, isMonth, matchingGame, moneyScale, nameKey, sumMetrics, validateReport } from './model.mjs';
+import { groupByGame, isMonth, isSalesDay, matchingGame, moneyScale, nameKey, sumMetrics, validateReport } from './model.mjs';
 
 const normalize = value => value.toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -213,7 +213,7 @@ export function microsoftApiReports(text, months) {
   return reports;
 }
 
-export function microsoftInsightsReports(text, months) {
+export function microsoftInsightsReports(text, months, { daily = false } = {}) {
   const { find, data } = columnsFrom(text, { allowEmpty: true });
   const date = find('DateStamp', 'Date');
   const name = find('TitleName', 'ProductName');
@@ -228,11 +228,13 @@ export function microsoftInsightsReports(text, months) {
     if (!row.producttypename && !matchingGame('microsoft', row.productid, title)) continue;
     const month = dateMonth(row[date]);
     if (!months.includes(month)) continue;
+    const key = daily ? row[date].slice(0, 10) : month;
+    if (daily && !isSalesDay(key)) throw new Error('Unrecognized Microsoft Store sales date.');
     const units = number(row.purchasequantity, 'Purchase quantity', true);
     const gross = number(row.purchasepriceusdamount, 'Purchase price (USD)', false, { extendedPrecision: true });
     if (units === null && gross === null) continue;
-    if (!byMonth.has(month)) byMonth.set(month, []);
-    byMonth.get(month).push(product('microsoft', row.productid, title, { units, gross }));
+    if (!byMonth.has(key)) byMonth.set(key, []);
+    byMonth.get(key).push(product('microsoft', row.productid, title, { units, gross }));
   }
   return Object.fromEntries([...byMonth].map(([month, products]) => [month, groupByGame(products)]));
 }
