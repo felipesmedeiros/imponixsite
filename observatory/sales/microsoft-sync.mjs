@@ -47,8 +47,12 @@ export async function syncMicrosoft(db, row, config, now, fetcher = fetch) {
   if ([401, 403].includes(response.status)) throw new SalesSyncError('permission');
   if (pending && response.status === 404) return { payload: {}, state: 'running', nextAt: now + fiveMinutes };
   if (!response.ok) throw new SalesSyncError('provider');
-  const value = (await upstreamJson(response)).value;
-  const report = Array.isArray(value) && value.length === 1 ? value[0] : null;
+  const body = await upstreamJson(response);
+  // Partner Center documents a bare export object on creation and an array on
+  // polling. The developer guide also shows these wrapped in a value array.
+  const value = body?.value ?? body;
+  if (Array.isArray(value) && value.length !== 1) throw new SalesSyncError('format');
+  const report = Array.isArray(value) ? value[0] : value;
   if (!report || !/^[0-9a-f-]{36}$/i.test(report.requestId) || (pending && report.requestId !== pending.id)) {
     throw new SalesSyncError('format');
   }

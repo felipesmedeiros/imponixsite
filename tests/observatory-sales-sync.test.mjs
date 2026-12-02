@@ -101,10 +101,10 @@ test('the built Worker protects sync, completes both cron flows and preserves st
         assert.equal(request.headers.get('Authorization'), 'Bearer test-access');
         if (request.method === 'POST') {
           assert.match(url.searchParams.get('$filter'), /^earningForDate ge \d{4}-\d{2}-01 and earningForDate le \d{4}-\d{2}-\d{2}$/);
-          return Response.json({ value: [{ requestId: exportId, status: 'Queued' }] }, { status: 202 });
+          return Response.json({ requestId: exportId, status: 'Queued' }, { status: 202 });
         }
         assert.ok(url.pathname.endsWith('/' + exportId));
-        return Response.json({ value: [{ requestId: exportId, status: 'Completed', blobLocation: 'https://reports.blob.core.windows.net/store/earnings.zip?sig=fixture' }] });
+        return Response.json([{ requestId: exportId, status: 'Completed', blobLocation: 'https://reports.blob.core.windows.net/store/earnings.zip?sig=fixture' }]);
       }
       assert.equal(url.hostname, 'reports.blob.core.windows.net');
       assert.equal(request.headers.has('Authorization'), false);
