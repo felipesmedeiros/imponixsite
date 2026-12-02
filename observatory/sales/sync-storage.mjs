@@ -21,6 +21,18 @@ export async function syncRows(db) {
   }
 }
 
+export async function readDailyMonths(db, store, months) {
+  if (!months.length) return {};
+  try {
+    const { results } = await db.prepare(`SELECT body FROM sales_daily_reports
+      WHERE store=? AND month IN (SELECT value FROM json_each(?))`).bind(store, JSON.stringify(months)).all();
+    return Object.assign({}, ...results.map(row => JSON.parse(row.body)));
+  } catch (error) {
+    if (/no such table:\s*(?:main\.)?sales_daily_reports\b/i.test(error.message)) return {};
+    throw error;
+  }
+}
+
 export async function acquire(db, store, now, force = false) {
   await db.prepare(createTable).run();
   await db.prepare('INSERT OR IGNORE INTO sales_sync_state (store) VALUES (?)').bind(store).run();

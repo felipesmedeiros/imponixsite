@@ -2,13 +2,13 @@ import { callbackPath, clearOauthCookie, microsoftConfig, receiveMicrosoft, seal
 import { syncMicrosoft } from './microsoft-sync.mjs';
 import { syncMicrosoftInsights } from './microsoft-insights.mjs';
 import { syncSteam } from './steam-sync.mjs';
-import { acquire, authorizeStore, finishSync, release, syncRows } from './sync-storage.mjs';
+import { acquire, authorizeStore, finishSync, readDailyMonths, release, syncRows } from './sync-storage.mjs';
 import { fiveMinutes, oneDay, SalesSyncError } from './sync-provider.mjs';
 
 const syncPath = '/observatory/sales/api/sync';
 const connectPath = '/observatory/sales/api/connect-microsoft';
 const syncProviders = {
-  steam: (_db, row, config, now, fetcher) => syncSteam(row.payload, config, now, fetcher),
+  steam: (db, row, config, now, fetcher) => syncSteam(row.payload, config, now, fetcher, months => readDailyMonths(db, 'steam', months)),
   microsoft: syncMicrosoft,
   'microsoft-insights': syncMicrosoftInsights,
 };

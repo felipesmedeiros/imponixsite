@@ -24,6 +24,8 @@ const sale = { line_item_type: 'Package', package_sale_type: 'Steam', primary_ap
 test('Steam resumes a bounded batch with exact cursors and replaces corrected days', async () => {
   const month = '2026-12';
   const days = Array.from({ length: 7 }, (_, i) => month + '-0' + (i + 1));
+  const storedDays = {};
+  const loadDays = async months => Object.fromEntries(Object.entries(storedDays).filter(([day]) => months.includes(day.slice(0, 7))));
   let correction = false;
   const fetcher = async (url, init) => {
     assert.equal(init.headers['x-webapi-key'], financialKey);
@@ -39,20 +41,51 @@ test('Steam resumes a bounded batch with exact cursors and replaces corrected da
     return Response.json({ response: { max_id: results.length ? key : next, results } });
   };
   const now = Date.parse('2026-12-08T12:00:00Z');
-  const first = await syncSteam({}, financialKey, now, fetcher);
+  const first = await syncSteam({}, financialKey, now, fetcher, loadDays);
   assert.equal(first.state, 'running');
-  assert.equal(first.reports, undefined);
+  assert.deepEqual(first.reports, {});
+  assert.equal(Object.keys(first.daily).length, 6);
+  Object.assign(storedDays, first.daily);
   assert.equal(first.payload.pending.dates.length, 1);
   const checkpoint = structuredClone(first.payload);
-  const finished = await syncSteam(first.payload, financialKey, now + 300_000, fetcher);
+  const finished = await syncSteam(first.payload, financialKey, now + 300_000, fetcher, loadDays);
   assert.deepEqual(first.payload, checkpoint, 'A retry must start from the stored pending dates and pages.');
   assert.equal(finished.payload.cursor, key);
   assert.equal(finished.reports[month][0].units, 21);
   assert.equal(finished.reports[month][0].net, 7 * 193200);
+  Object.assign(storedDays, finished.daily);
   correction = true;
-  const corrected = await syncSteam(finished.payload, financialKey, now + 86_400_000, fetcher);
+  const corrected = await syncSteam(finished.payload, financialKey, now + 86_400_000, fetcher, loadDays);
   assert.equal(corrected.reports[month][0].units, 18);
   assert.equal(corrected.reports[month][0].earnings, null);
+});
+
+test('Steam revisits history skipped by the old cursor and prioritizes dates missing from the dashboard', async () => {
+  const launch = '2026-07-13';
+  const existing = '2026-07-29';
+  const today = '2026-12-02';
+  const queryDates = [];
+  const fetcher = async url => {
+    if (url.pathname.includes('GetChangedDates')) {
+      assert.equal(url.searchParams.get('highwatermark'), '0');
+      return Response.json({ response: { dates: [today], result_highwatermark: key } });
+    }
+    const date = url.searchParams.get('date').replaceAll('/', '-');
+    queryDates.push(date);
+    const page = url.searchParams.get('highwatermark_id');
+    return Response.json({ response: { max_id: key, results: page === '0' ? [sale] : [] } });
+  };
+  const oldRow = { game: 'Game Store Chronicle', units: 4, gross: 400_000 };
+  const loadDays = async months => months.includes('2026-07') ? { [existing]: [oldRow] } : {};
+  const result = await syncSteam({ cursor: key, priorityDays: [launch] }, financialKey,
+    Date.parse(today + 'T20:00:00Z'), fetcher, loadDays);
+  assert.deepEqual(queryDates, [launch, launch, today, today]);
+  assert.equal(result.daily[launch][0].units, 3);
+  assert.equal(result.daily[existing][0].units, 4);
+  assert.equal(result.reports['2026-07'][0].units, 7);
+  assert.equal(result.payload.cursor, key);
+  assert.equal(result.payload.historyStarted, true);
+  assert.equal(result.payload.priorityDays, undefined);
 });
 
 test('the Microsoft earnings API limits reports to game products and preserves missing transaction data', () => {

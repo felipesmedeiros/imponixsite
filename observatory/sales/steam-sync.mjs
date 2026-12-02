@@ -1,5 +1,5 @@
-import { games, groupByGame, matchingGame, moneyScale } from './model.mjs';
-import { fiveMinutes, oneDay, SalesSyncError, upstream, upstreamJson, utcMonth } from './sync-provider.mjs';
+import { firstSalesDay, games, groupByGame, matchingGame, moneyScale } from './model.mjs';
+import { fiveMinutes, oneDay, SalesSyncError, upstream, upstreamJson } from './sync-provider.mjs';
 
 const base = 'https://partner.steam-api.com/IPartnerFinancialsService/';
 const pacificDate = new Intl.DateTimeFormat('en-CA', {
@@ -53,7 +53,7 @@ function salesRows(page) {
   return rows;
 }
 
-export async function syncSteam(payload, key, now, fetcher = fetch) {
+export async function syncSteam(payload, key, now, fetcher, loadDays) {
   async function read(method, params) {
     const url = new URL(method + '/v001/', base);
     url.search = new URLSearchParams(params);
@@ -66,20 +66,30 @@ export async function syncSteam(payload, key, now, fetcher = fetch) {
   }
 
   const state = structuredClone(payload);
-  state.days ??= {};
+  const legacyDays = state.days ?? {};
+  delete state.days;
+  if (!state.historyStarted) {
+    // The previous sync advanced its cursor past dates outside its rolling window.
+    state.cursor = '0';
+    delete state.pending;
+    state.historyStarted = true;
+  }
   if (!state.pending) {
     const latest = day(pacificDate.format(new Date(now)));
-    const from = utcMonth(Date.parse(latest + 'T12:00:00Z'), -2);
     const cursor = state.cursor ?? '0';
     const changes = await read('GetChangedDatesForPartner', { highwatermark: cursor });
     const latestCursor = watermark(changes.result_highwatermark);
     if (BigInt(latestCursor) < BigInt(cursor)) throw new SalesSyncError('format');
-    const dates = [...new Set((changes.dates ?? []).map(day).filter(date => date >= from + '-01' && date <= latest))].sort();
-    state.days = Object.fromEntries(Object.entries(state.days).filter(([date]) => date >= from + '-01'));
+    const priority = new Set((state.priorityDays ?? []).map(day));
+    const dates = [...new Set([...(changes.dates ?? []).map(day), ...priority])]
+      .filter(date => date >= firstSalesDay && date <= latest)
+      .sort((a, b) => Number(priority.has(b)) - Number(priority.has(a)) || b.localeCompare(a));
+    delete state.priorityDays;
     state.pending = { cursor: latestCursor, dates, page: '0', partial: [], touched: [] };
   }
 
   const job = state.pending;
+  const finishedDays = {};
   for (let request = 0; request < 12 && job.dates.length; request++) {
     const date = job.dates[0];
     const page = await read('GetDetailedSales', { date: date.replaceAll('-', '/'), highwatermark_id: job.page });
@@ -87,7 +97,7 @@ export async function syncSteam(payload, key, now, fetcher = fetch) {
     if (BigInt(nextPage) < BigInt(job.page)) throw new SalesSyncError('format');
     if (nextPage === job.page) {
       if (page.results?.length) throw new SalesSyncError('format');
-      state.days[date] = job.partial;
+      finishedDays[date] = job.partial;
       job.touched.push(date.slice(0, 7));
       job.dates.shift();
       job.page = '0';
@@ -97,13 +107,18 @@ export async function syncSteam(payload, key, now, fetcher = fetch) {
       job.page = nextPage;
     }
   }
-  if (job.dates.length) return { payload: state, state: 'running', nextAt: now + fiveMinutes };
-
+  const remainingMonths = new Set(job.dates.map(date => date.slice(0, 7)));
+  const readyMonths = [...new Set(job.touched)].filter(month => !remainingMonths.has(month));
+  job.touched = [...new Set(job.touched)].filter(month => remainingMonths.has(month));
+  const changedMonths = [...new Set([...Object.keys(legacyDays), ...Object.keys(finishedDays)].map(date => date.slice(0, 7)).concat(readyMonths))];
+  const daily = { ...legacyDays, ...await loadDays(changedMonths), ...finishedDays };
   const reports = {};
-  for (const month of new Set(job.touched)) {
-    reports[month] = groupByGame(Object.entries(state.days).filter(([date]) => date.startsWith(month)).flatMap(([, rows]) => rows));
+  for (const month of readyMonths) {
+    reports[month] = groupByGame(Object.entries(daily).filter(([date]) => date.startsWith(month)).flatMap(([, rows]) => rows));
   }
+  if (job.dates.length) return { payload: state, daily, reports, complete: Object.keys(finishedDays).length > 0,
+    state: 'running', nextAt: (Math.floor(now / fiveMinutes) + 1) * fiveMinutes };
   state.cursor = job.cursor;
   delete state.pending;
-  return { payload: state, reports, daily: state.days, complete: true, state: 'ready', nextAt: now + oneDay };
+  return { payload: state, reports, daily, complete: true, state: 'ready', nextAt: now + oneDay };
 }

@@ -137,10 +137,11 @@ for figures they provide. Earnings and refund figures do not come from Insights.
 
 Cloudflare checks for due work every five minutes. Microsoft Store sales use
 the hourly Acquisitions export for recent dates and a daily export for older
-dates. Steam and Microsoft earnings refresh approximately daily. Steam initially fetches the current
-Pacific calendar month and the preceding two, then applies Steam's updated
-dates as they arrive. Microsoft requests an Earnings export, checks it as it
-processes, and saves rows for the current and previous transaction months.
+dates. Steam and Microsoft earnings refresh approximately daily. Steam imports
+available daily reports from the first game release and applies later corrections
+to the affected Pacific dates, including dates in older months. Microsoft requests
+an Earnings export, checks it as it processes, and saves rows for the current and
+previous transaction months.
 Automatic reports are stored separately from uploaded statements. Steam's
 API provides storefront sales and returns. Publisher earnings from Steam
 and cash payouts use statement imports. Microsoft fields appear when the
