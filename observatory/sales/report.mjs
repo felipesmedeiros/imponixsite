@@ -56,12 +56,13 @@ function columnsFrom(input, { allowEmpty = false } = {}) {
   };
 }
 
-function number(value, label, integer = false) {
+function number(value, label, integer = false, { extendedPrecision = false } = {}) {
   if (value == null || value === '') return null;
   const clean = value.replace(/(^[-+]?)(?:US\$|\$)/i, '$1')
     .replace(/^\(([^()]+)\)$/, '-$1')
     .replace(/(^[-+]?)(?:US\$|\$)/i, '$1');
-  const pattern = integer ? /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)$/ : /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,4})?$/;
+  const pattern = integer ? /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)$/ : /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/;
+  if (!extendedPrecision && /\.\d{5}/.test(clean)) throw new Error('Invalid number in ' + label + '.');
   if (!pattern.test(clean)) throw new Error('Invalid number in ' + label + '.');
   const result = Math.round(Number(clean.replaceAll(',', '')) * (integer ? 1 : moneyScale));
   if (!Number.isSafeInteger(result) || Math.abs(result) > (integer ? 1e9 : 1e12)) throw new Error('Number is too large in ' + label + '.');
@@ -210,6 +211,30 @@ export function microsoftApiReports(text, months) {
     reports[month] = groupByGame(microsoftProducts({ ...columns, data: rows }, month, { earningsOnly: !detailed }));
   }
   return reports;
+}
+
+export function microsoftInsightsReports(text, months) {
+  const { find, data } = columnsFrom(text, { allowEmpty: true });
+  const date = find('DateStamp', 'Date');
+  const name = find('TitleName', 'ProductName');
+  if (!date || !name || !['ProductId', 'AcquisitionType', 'PurchaseQuantity', 'PurchasePriceUSDAmount'].every(field => find(field))) {
+    throw new Error('Unrecognized Microsoft Store acquisitions report.');
+  }
+  const byMonth = new Map();
+  for (const row of data) {
+    if (normalize(row.acquisitiontype) !== 'paid' || (row.sandboxid && normalize(row.sandboxid) !== 'retail')) continue;
+    const title = row[name];
+    if (row.producttypename && normalize(row.producttypename) !== 'game') continue;
+    if (!row.producttypename && !matchingGame('microsoft', row.productid, title)) continue;
+    const month = dateMonth(row[date]);
+    if (!months.includes(month)) continue;
+    const units = number(row.purchasequantity, 'Purchase quantity', true);
+    const gross = number(row.purchasepriceusdamount, 'Purchase price (USD)', false, { extendedPrecision: true });
+    if (units === null && gross === null) continue;
+    if (!byMonth.has(month)) byMonth.set(month, []);
+    byMonth.get(month).push(product('microsoft', row.productid, title, { units, gross }));
+  }
+  return Object.fromEntries([...byMonth].map(([month, products]) => [month, groupByGame(products)]));
 }
 
 export function parseReport(text, store, month, kind) {

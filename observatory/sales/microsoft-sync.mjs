@@ -7,7 +7,7 @@ import { fiveMinutes, limitedBytes, oneDay, SalesSyncError, upstream, upstreamJs
 const earningsUrl = 'https://api.partner.microsoft.com/v1.0/payouts/transactionhistory';
 const exportLimit = 4 * 1024 * 1024;
 
-async function download(location, fetcher) {
+export async function downloadMicrosoftCsv(location, fetcher) {
   let url;
   try { url = new URL(location); } catch { throw new SalesSyncError('format'); }
   if (url.protocol !== 'https:' || !/^[a-z0-9]+\.blob\.core\.windows\.net$/.test(url.hostname)
@@ -72,7 +72,7 @@ export async function syncMicrosoft(db, row, config, now, fetcher = fetch) {
   }
   if (status === 'failed') return { payload: {}, state: 'provider', nextAt: now + oneDay };
   if (status !== 'completed') throw new SalesSyncError('format');
-  const text = await download(report.blobLocation, fetcher);
+  const text = await downloadMicrosoftCsv(report.blobLocation, fetcher);
   let reports;
   try { reports = microsoftApiReports(text, months); } catch { throw new SalesSyncError('format'); }
   return {

@@ -1,16 +1,23 @@
 import { callbackPath, clearOauthCookie, microsoftConfig, receiveMicrosoft, sealToken, startMicrosoft } from './microsoft-auth.mjs';
 import { syncMicrosoft } from './microsoft-sync.mjs';
+import { syncMicrosoftInsights } from './microsoft-insights.mjs';
 import { syncSteam } from './steam-sync.mjs';
 import { acquire, authorizeStore, finishSync, release, syncRows } from './sync-storage.mjs';
 import { fiveMinutes, oneDay, SalesSyncError } from './sync-provider.mjs';
 
 const syncPath = '/observatory/sales/api/sync';
 const connectPath = '/observatory/sales/api/connect-microsoft';
+const syncProviders = {
+  steam: (_db, row, config, now, fetcher) => syncSteam(row.payload, config, now, fetcher),
+  microsoft: syncMicrosoft,
+  'microsoft-insights': syncMicrosoftInsights,
+};
 export const salesSyncPaths = new Set([syncPath, connectPath, callbackPath]);
 
 function configs(env) {
   const key = env.STEAM_FINANCIAL_API_KEY?.trim();
-  return { steam: key || null, microsoft: microsoftConfig(env) };
+  const microsoft = microsoftConfig(env);
+  return { steam: key || null, microsoft, 'microsoft-insights': microsoft };
 }
 
 export async function runSalesSync(env, { now = Date.now(), fetcher = fetch } = {}) {
@@ -24,9 +31,7 @@ export async function runSalesSync(env, { now = Date.now(), fetcher = fetch } = 
         await finishSync(db, row, { state: 'authorization', nextAt: now + oneDay }, now);
         return;
       }
-      const result = store === 'steam'
-        ? await syncSteam(row.payload, config, now, fetcher)
-        : await syncMicrosoft(db, row, config, now, fetcher);
+      const result = await syncProviders[store](db, row, config, now, fetcher);
       await finishSync(db, row, result, now);
     } catch (error) {
       const state = error instanceof SalesSyncError ? error.message : 'provider';
@@ -44,7 +49,7 @@ async function publicStatus(db, settings) {
   const records = new Map((await syncRows(db)).map(row => [row.store, row]));
   return Object.fromEntries(Object.entries(settings).map(([store, configuration]) => {
     const row = records.get(store);
-    const state = configuration ? row?.state ?? (store === 'steam' || row?.authorized ? 'queued' : 'authorization') : 'not-configured';
+    const state = configuration ? row?.state ?? (store === 'microsoft' && !row?.authorized ? 'authorization' : 'queued') : 'not-configured';
     return [store, { state, lastSuccess: row?.last_success ?? null }];
   }));
 }

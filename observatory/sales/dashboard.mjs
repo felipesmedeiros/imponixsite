@@ -10,6 +10,7 @@ const dateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'nume
 const monthLabel = value => monthFormat.format(new Date(value + '-01T00:00:00Z'));
 const formatted = (key, value) => value == null ? '—' : countMetric(key) ? copies.format(value) : money.format(value / moneyScale);
 const storeKeys = Object.keys(stores);
+const syncKeys = [...storeKeys, 'microsoft-insights'];
 const dialog = $('import-dialog');
 const gameOptions = document.createElement('datalist');
 gameOptions.id = 'known-games';
@@ -232,6 +233,7 @@ async function loadSync() {
         ? 'Add the Steam Financial API secret in Cloudflare to connect.'
         : 'Add the Microsoft Entra application settings in Cloudflare to connect.';
       if (state === 'authorization') message = 'Sign in to Microsoft with a Partner Center Financial contributor account.';
+      if (store === 'microsoft-insights' && state === 'empty') message = 'Connected. Microsoft returned no paid game sales in the latest check.';
       if (lastSuccess) message += ' Last successful check ' + dateFormat.format(new Date(lastSuccess)) + '.';
       $(store + '-sync-status').textContent = message;
       $(store + '-sync-run').hidden = ['authorization', 'not-configured'].includes(state);
@@ -416,7 +418,7 @@ dialog.addEventListener('close', resetReview);
 $('import-form').addEventListener('change', () => { resetReview(); updateImportHelp(); });
 $('import-form').addEventListener('submit', review);
 $('import-save').addEventListener('click', save);
-for (const store of storeKeys) $(store + '-sync-run').addEventListener('click', () => queueSync(store));
+for (const store of syncKeys) $(store + '-sync-run').addEventListener('click', () => queueSync(store));
 $('microsoft-connect').addEventListener('click', connectMicrosoft);
 const returned = new URLSearchParams(window.location.search).get('microsoft');
 if (returned) {

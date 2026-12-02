@@ -128,6 +128,13 @@ consent as required. Once the app settings are present, open **Sales →
 Automatic sync → Connect Microsoft** and sign in with a Partner Center
 **Financial contributor** account. Reconnect after changing the client secret.
 
+Associate the same Entra app in **Partner Center → User management → Microsoft
+Entra applications** with read-only **Acquisitions** access for the products to
+sync. The [Apps and Games Downloads Hub API](https://learn.microsoft.com/en-us/partner-center/insights/apps-games-get-started)
+uses the app credential to import paid game acquisitions and gross USD sales
+for the current and two previous months. Financial statements take precedence
+for figures they provide. Earnings and refund figures do not come from Insights.
+
 Cloudflare checks for due work every five minutes. After a successful run each
 store refreshes approximately daily. Steam initially fetches the current
 Pacific calendar month and the preceding two, then applies Steam's updated

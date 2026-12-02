@@ -2,7 +2,7 @@ export const stores = { steam: 'Steam', microsoft: 'Xbox / Microsoft Store' };
 
 export const games = [
   { name: 'Game Store Chronicle', steam: ['3463400'], microsoft: ['9NPNG9SC6W4W'] },
-  { name: 'NOEMA', steam: ['5253880', '5254450'] },
+  { name: 'NOEMA', steam: ['5253880', '5254450'], microsoft: ['9P8B0VS2RP9N'] },
   { name: 'Photoncytosis', steam: ['5372120', '5372510'] },
   { name: 'Veil of Shadows', steam: ['2613120'], microsoft: ['9NHT5H6MSQT0'] },
   { name: 'Muchi', steam: ['5473030'] },
@@ -61,6 +61,13 @@ export function mergeSalesReports(reports) {
     const automatic = sources[period.store + '-api'] ?? [];
     const netReport = sources['steam-net'] ?? [];
     const rows = new Map((sources.sales ?? automatic).map(row => [nameKey(row.game), { ...row }]));
+    const statement = new Map(sources.sales?.map(row => [nameKey(row.game), row]));
+    for (const insight of sources['microsoft-insights'] ?? []) {
+      const key = nameKey(insight.game);
+      const row = rows.get(key) ?? { game: insight.game };
+      rows.set(key, { ...row, units: statement.get(key)?.units ?? insight.units ?? row.units,
+        gross: statement.get(key)?.gross ?? insight.gross ?? row.gross });
+    }
     if (sources.sales && period.store === 'steam') {
       for (const row of automatic) {
         const manual = rows.get(nameKey(row.game));
@@ -79,7 +86,7 @@ const validNumber = (value, limit) => Number.isSafeInteger(value) && Math.abs(va
 
 export function validateReport(value, { automatic = false } = {}) {
   const { kind, store, month, revision } = value ?? {};
-  const apiReport = automatic && kind === store + '-api';
+  const apiReport = automatic && (kind === store + '-api' || (kind === 'microsoft-insights' && store === 'microsoft'));
   if ((!['sales', 'payout', 'steam-net'].includes(kind) && !apiReport) || !Object.hasOwn(stores, store) || !isMonth(month)
     || (kind === 'steam-net' && store !== 'steam')) {
     throw new Error('Choose a storefront, report type and month.');

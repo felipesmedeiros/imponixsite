@@ -13,6 +13,8 @@ const financialKey = 'test-steam-key';
 const tenant = '00000000-0000-4000-8000-000000000001';
 const client = '00000000-0000-4000-8000-000000000002';
 const exportId = '00000000-0000-4000-8000-000000000003';
+const insightsQueryId = '00000000-0000-4000-8000-000000000004';
+const insightsReportId = '00000000-0000-4000-8000-000000000005';
 const key = '9007199254740993123';
 const sale = { line_item_type: 'Package', package_sale_type: 'Steam', primary_appid: 3463400,
   gross_units_sold: 3, net_units_sold: 2, gross_sales_usd: '29.9700', gross_returns_usd: '-9.9900', net_sales_usd: '19.3200' };
@@ -59,7 +61,7 @@ test('the Microsoft earnings API limits reports to game products and preserves m
   assert.deepEqual(microsoftApiReports(header, ['2026-12']), {});
 });
 
-test('the built Worker protects sync, completes both cron flows and preserves statement data', async () => {
+test('the built Worker protects sync, completes each cron flow and preserves statement data', async () => {
   const build = resolve(import.meta.dirname, '..', 'dist/server');
   const config = JSON.parse(await readFile(resolve(build, 'wrangler.json'), 'utf8'));
   const modules = (await readdir(build, { recursive: true })).filter(path => path.endsWith('.js'))
@@ -87,11 +89,16 @@ test('the built Worker protects sync, completes both cron flows and preserves st
         return Response.json({ response: { max_id: key, results: next === '0' ? [sale] : [] } });
       }
       if (url.hostname === 'login.microsoftonline.com') {
-        tokenCalls++;
         const form = new URLSearchParams(await request.text());
-        assert.equal(form.get('grant_type'), tokenCalls === 1 ? 'authorization_code' : 'refresh_token');
         assert.equal(form.get('client_secret'), 'test-entra-secret');
         assert.equal(form.get('client_id'), client);
+        if (url.pathname.endsWith('/oauth2/token')) {
+          assert.equal(form.get('grant_type'), 'client_credentials');
+          assert.equal(form.get('resource'), 'https://manage.devcenter.microsoft.com');
+          return Response.json({ access_token: 'test-insights-access' });
+        }
+        tokenCalls++;
+        assert.equal(form.get('grant_type'), tokenCalls === 1 ? 'authorization_code' : 'refresh_token');
         if (tokenCalls === 1) assert.match(form.get('code_verifier'), /^[A-Za-z0-9_-]{43}$/);
         else assert.equal(form.get('refresh_token'), 'test-refresh-' + (tokenCalls - 1));
         return Response.json({ access_token: 'test-access', refresh_token: 'test-refresh-' + tokenCalls });
@@ -107,8 +114,31 @@ test('the built Worker protects sync, completes both cron flows and preserves st
         assert.ok(url.pathname.endsWith('/' + exportId));
         return Response.json([{ requestId: exportId, status: 'Completed', blobLocation: 'https://reports.blob.core.windows.net/store/earnings.zip?sig=fixture' }]);
       }
+      if (url.hostname === 'manage.devcenter.microsoft.com') {
+        assert.equal(request.headers.get('Authorization'), 'Bearer test-insights-access');
+        if (url.pathname.endsWith('/ScheduledQueries')) {
+          if (request.method === 'GET') return Response.json({ value: [] });
+          assert.match((await request.json()).Query, /FROM Acquisitions .*LAST_3_MONTHS/);
+          return Response.json({ value: [{ queryId: insightsQueryId }] });
+        }
+        if (url.pathname.endsWith('/ScheduledReport')) {
+          const query = await request.json();
+          assert.equal(query.QueryId, insightsQueryId);
+          assert.equal(query.executeNow, true);
+          return Response.json({ value: [{ reportId: insightsReportId }] });
+        }
+        assert.ok(url.pathname.endsWith('/execution/' + insightsReportId));
+        return Response.json({ value: [{ executionStatus: 'Completed', reportAccessSecureLink: 'https://reports.blob.core.windows.net/store/acquisitions.csv?sig=fixture' }] });
+      }
       assert.equal(url.hostname, 'reports.blob.core.windows.net');
       assert.equal(request.headers.has('Authorization'), false);
+      if (url.pathname.endsWith('/acquisitions.csv')) return new Response([
+        'ProductId,TitleName,ProductTypeName,AcquisitionType,SandboxId,DateStamp,PurchaseQuantity,PurchasePriceUSDAmount',
+        `9NPNG9SC6W4W,Game Store Chronicle,Game,Paid,RETAIL,${month}-15,3,30.123456`,
+        `9NPNG9SC6W4W,Game Store Chronicle,Game,Free,RETAIL,${month}-15,9,0`,
+        `9NPNG9SC6W4W,Game Store Chronicle,Game,Paid,TEST,${month}-15,9,90`,
+        `9P8B0VS2RP9N,NOEMA,Game,Paid,RETAIL,${month}-16,1,5.55`,
+      ].join('\n'));
       const csv = [
         'earningId,earningAmountUSD,productId,productName,productType,transactionDate,transactionId,transactionType,transactionAmountUSD,quantity',
         'earn-1,14.25,9NPNG9SC6W4W,Game Store Chronicle,Game,' + month + '-15,purchase-1,Purchase,20.00,2',
@@ -151,16 +181,22 @@ test('the built Worker protects sync, completes both cron flows and preserves st
     const started = await (await get('sync')).json();
     assert.equal(started.steam.state, 'ready');
     assert.equal(started.microsoft.state, 'running');
+    assert.equal(started['microsoft-insights'].state, 'running');
     assert.equal((await post('sync', { store: 'microsoft' })).status, 202);
+    assert.equal((await post('sync', { store: 'microsoft-insights' })).status, 202);
     assert.equal((await cron()).status, 200);
     const finished = await (await get('sync')).json();
     assert.equal(finished.microsoft.state, 'ready');
+    assert.equal(finished['microsoft-insights'].state, 'ready');
     const { reports } = await (await get('reports')).json();
-    assert.equal(reports.length, 3);
+    assert.equal(reports.length, 4);
     const merged = mergeSalesReports(reports);
     const steam = merged.find(item => item.store === 'steam').rows[0];
     assert.deepEqual(steam, { ...manual.rows[0], netUnits: 2, net: 193200 });
-    assert.equal(merged.find(item => item.store === 'microsoft').rows[0].earnings, 142500);
+    const microsoft = merged.find(item => item.store === 'microsoft').rows;
+    const gsc = microsoft.find(row => row.game === 'Game Store Chronicle');
+    assert.deepEqual({ units: gsc.units, gross: gsc.gross, earnings: gsc.earnings }, { units: 3, gross: 301235, earnings: 142500 });
+    assert.equal(microsoft.find(row => row.game === 'NOEMA').units, 1);
     assert.equal(tokenCalls, 3);
     assert.equal(steamCalls, 3);
     assert.equal(exportCalls, 2);

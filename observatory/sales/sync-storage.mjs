@@ -52,21 +52,23 @@ export async function finishSync(db, row, result, now) {
   const statements = [];
   if (result.reports) {
     await db.prepare(createSalesTable).run();
-    const kind = row.store + '-api';
+    const insights = row.store === 'microsoft-insights';
+    const store = insights ? 'microsoft' : row.store;
+    const kind = insights ? row.store : store + '-api';
     const savedAt = new Date(now).toISOString();
     for (const [month, rows] of Object.entries(result.reports)) {
       if (!rows.length) {
         statements.push(db.prepare(`DELETE FROM sales_monthly_reports WHERE kind=? AND store=? AND month=?
           AND EXISTS (SELECT 1 FROM sales_sync_state WHERE store=? AND lease=?)`)
-          .bind(kind, row.store, month, row.store, row.lease));
+          .bind(kind, store, month, row.store, row.lease));
         continue;
       }
-      const report = validateReport({ kind, store: row.store, month, revision: 0, rows }, { automatic: true });
+      const report = validateReport({ kind, store, month, revision: 0, rows }, { automatic: true });
       statements.push(db.prepare(`INSERT INTO sales_monthly_reports (kind, store, month, revision, imported_at, body)
         SELECT ?, ?, ?, 1, ?, ? WHERE EXISTS (SELECT 1 FROM sales_sync_state WHERE store=? AND lease=?)
         ON CONFLICT (kind, store, month) DO UPDATE SET revision=sales_monthly_reports.revision+1,
         imported_at=excluded.imported_at, body=excluded.body WHERE sales_monthly_reports.body<>excluded.body`)
-        .bind(kind, row.store, month, savedAt, JSON.stringify({ rows: report.rows }), row.store, row.lease));
+        .bind(kind, store, month, savedAt, JSON.stringify({ rows: report.rows }), row.store, row.lease));
     }
   }
   statements.push(db.prepare(`UPDATE sales_sync_state SET payload=?, state=?, next_at=?,
