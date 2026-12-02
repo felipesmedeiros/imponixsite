@@ -44,7 +44,7 @@ export async function buildObservatories() {
     await collect(outDir);
   }
   const pages = { 'hub.html': 'hub', 'sales/index.html': 'sales' };
-  for (const name of ['hub.html', 'hub.css', 'private-nav.css', 'bridge.js', 'sales/index.html', 'sales/dashboard.css', 'sales/dashboard.mjs', 'sales/report.mjs', 'sales/model.mjs']) {
+  for (const name of ['hub.html', 'hub.css', 'private-nav.css', 'bridge.js', 'sales/index.html', 'sales/dashboard.css', 'sales/dashboard.mjs', 'sales/calendar.mjs', 'sales/report.mjs', 'sales/model.mjs']) {
     const source = await readFile(resolve(root, 'observatory', name));
     const bytes = pages[name] ? Buffer.from(withPrivateNav(source.toString(), pages[name])) : source;
     assets[`/observatory/${name}`] = [types[extname(name)], bytes.toString('base64')];

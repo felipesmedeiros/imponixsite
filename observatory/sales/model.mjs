@@ -1,11 +1,15 @@
 export const stores = { steam: 'Steam', microsoft: 'Xbox / Microsoft Store' };
 
 export const games = [
-  { name: 'Game Store Chronicle', steam: ['3463400'], microsoft: ['9NPNG9SC6W4W'] },
-  { name: 'NOEMA', steam: ['5253880', '5254450'], microsoft: ['9P8B0VS2RP9N'] },
-  { name: 'Photoncytosis', steam: ['5372120', '5372510'] },
-  { name: 'Veil of Shadows', steam: ['2613120'], microsoft: ['9NHT5H6MSQT0'] },
-  { name: 'Muchi', steam: ['5473030'] },
+  { name: 'Game Store Chronicle', steam: ['3463400'], microsoft: ['9NPNG9SC6W4W'],
+    releases: [{ store: 'steam', day: '2026-07-13' }] },
+  { name: 'NOEMA', steam: ['5253880', '5254450'], microsoft: ['9P8B0VS2RP9N'],
+    releases: [{ store: 'microsoft', day: '2026-12-01' }, { store: 'steam', day: '2026-12-14', planned: true }] },
+  { name: 'Photoncytosis', steam: ['5372120', '5372510'],
+    releases: [{ store: 'steam', day: '2026-12-14', planned: true }] },
+  { name: 'Veil of Shadows', steam: ['2613120'], microsoft: ['9NHT5H6MSQT0'],
+    releases: [{ store: 'steam', day: '2024-09-12' }] },
+  { name: 'Muchi', steam: ['5473030'], releases: [{ store: 'steam', day: '2026-12-03', planned: true }] },
 ];
 
 export const metrics = {

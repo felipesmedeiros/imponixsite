@@ -39,6 +39,15 @@ button.secondary:hover:not(:disabled) { border-color: var(--muted); }
 .filters { padding: 15px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .date-range { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
 .date-range button { min-height: 40px; }
+.date-field { display: grid; gap: 6px; }
+.date-control { display: flex; }
+.calendar-enabled input { width: 8.25rem; border-start-end-radius: 0; border-end-end-radius: 0; }
+.calendar-enabled input::-webkit-calendar-picker-indicator { display: none; }
+.calendar-trigger { display: grid; place-items: center; flex: 0 0 40px; border: 1px solid #4b586e; border-inline-start: 0; border-radius: 0 6px 6px 0; color: var(--muted); background: var(--surface); }
+.calendar-trigger:hover { color: var(--text); background: var(--line); }
+.calendar-icon { width: 16px; height: 16px; border: 1.5px solid currentColor; border-radius: 3px; position: relative; }
+.calendar-icon::before { content: ""; position: absolute; inset: 4px 0 auto; border-top: 1.5px solid currentColor; }
+.calendar-icon::after { content: ""; position: absolute; inset: -3px 3px auto; height: 5px; border-inline: 1.5px solid currentColor; }
 label { display: grid; gap: 6px; color: var(--muted); font-size: .875rem; font-weight: 600; }
 select, input { min-height: 40px; border: 1px solid #4b586e; border-radius: 6px; background: var(--surface); color: var(--text); padding: 7px 10px; }
 select { appearance: none; padding-right: 33px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 17px) 53%, calc(100% - 12px) 53%; background-size: 5px 5px; background-repeat: no-repeat; }
@@ -110,6 +119,27 @@ dialog { padding: 0; width: min(760px, calc(100vw - 28px)); max-height: 90dvh; b
 dialog::backdrop { background: #080b11cf; }
 .dialog-inner { padding: 24px; }
 .dialog-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 16px; margin-bottom: 17px; border-bottom: 1px solid var(--line); }
+.release-calendar { width: min(410px, calc(100vw - 28px)); }
+.calendar-navigation { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, .7fr) auto; align-items: end; gap: 8px; }
+.calendar-navigation select { width: 100%; min-width: 0; padding-right: 24px; background-position: calc(100% - 13px) 53%, calc(100% - 8px) 53%; }
+.calendar-navigation .calendar-arrow { min-height: 40px; padding: 0 10px; font-size: 1.25rem; }
+.calendar-grid { table-layout: fixed; margin-top: 12px; text-align: center; }
+.calendar-grid th, .calendar-grid td { padding: 2px; border: 0; }
+.calendar-grid th { font-size: .75rem; }
+.calendar-day { position: relative; width: 100%; min-height: 39px; padding: 0 1px; border: 1px solid transparent; border-radius: 6px; color: var(--text); background: none; font-variant-numeric: tabular-nums; }
+.calendar-day:has(.calendar-dots) { padding-bottom: 7px; }
+.calendar-day:hover { background: var(--surface); }
+.calendar-day[aria-current="date"] { border-color: #556278; }
+.calendar-day[aria-pressed="true"] { border-color: var(--accent); background: #282332; }
+.calendar-day:focus-visible { outline-offset: 1px; }
+.calendar-dots { position: absolute; inset: auto 0 4px; display: flex; justify-content: center; gap: 3px; }
+.calendar-dot { display: inline-block; width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--store-color); }
+.calendar-releases { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 12px; }
+.calendar-releases h3 { margin: 0 0 5px; font-size: .875rem; }
+.calendar-releases ul { padding: 0; margin: 0; list-style: none; }
+.calendar-releases button { width: 100%; display: grid; grid-template-columns: 3.2rem 6px 1fr; gap: 6px; align-items: baseline; padding: 6px 2px; border: 0; border-radius: 4px; color: var(--text); background: none; text-align: start; font-size: .8125rem; }
+.calendar-releases button:hover { background: var(--surface); }
+.calendar-releases time { color: var(--muted); white-space: nowrap; }
 .import-fields > label { flex: 1 1 140px; }
 .import-help, .fine-print { font-size: .875rem; color: var(--muted); line-height: 1.5; }
 .import-links { display: flex; flex-wrap: wrap; gap: 8px 18px; }

@@ -107,12 +107,15 @@ test('built Worker serves private sales, isolates D1 data and safely handles rep
     method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(report),
   });
   try {
-    for (const path of [page, page + 'model.mjs', api]) {
+    for (const path of [page, page + 'model.mjs', page + 'calendar.mjs', api]) {
       const response = await runtime.dispatchFetch('https://imponix.com' + path);
       assert.equal(response.status, 401);
       assert.match(response.headers.get('Cache-Control'), /no-store/);
     }
-    assert.match(await (await get(page)).text(), /Game sales/);
+    const html = await (await get(page)).text();
+    assert.match(html, /Game sales/);
+    assert.match(html, /id="release-calendar"/);
+    assert.match((await get(page + 'calendar.mjs')).headers.get('Content-Type'), /javascript/);
     assert.match(await (await get('/observatory/')).text(), /href="\/observatory\/sales\/"/);
     assert.match((await get(page + 'report.mjs')).headers.get('Content-Type'), /javascript/);
     assert.deepEqual(await (await get(api)).json(), { reports: [] });

@@ -25,11 +25,45 @@
       <label>Storefront<select id="store"><option value="">All storefronts</option><option value="steam">Steam</option><option value="microsoft">Xbox / Microsoft Store</option></select></label>
       <label>Game<select id="game"><option value="">All games</option></select></label>
       <form id="date-range" class="date-range" aria-label="Custom sales date range">
-        <label>From<input id="date-from" type="date" required></label>
-        <label>To<input id="date-to" type="date" required></label>
+        <div class="date-field">
+          <label for="date-from">From</label>
+          <div class="date-control">
+            <input id="date-from" type="date" required>
+            <button class="calendar-trigger" type="button" data-calendar-for="date-from" aria-label="Open start date calendar" aria-haspopup="dialog" aria-controls="release-calendar" title="Open start date calendar" hidden><span class="calendar-icon" aria-hidden="true"></span></button>
+          </div>
+        </div>
+        <div class="date-field">
+          <label for="date-to">To</label>
+          <div class="date-control">
+            <input id="date-to" type="date" required>
+            <button class="calendar-trigger" type="button" data-calendar-for="date-to" aria-label="Open end date calendar" aria-haspopup="dialog" aria-controls="release-calendar" title="Open end date calendar" hidden><span class="calendar-icon" aria-hidden="true"></span></button>
+          </div>
+        </div>
         <button class="secondary" id="date-apply" type="submit">Apply dates</button>
       </form>
     </section>
+    <dialog id="release-calendar" class="release-calendar" aria-labelledby="calendar-title">
+      <div class="dialog-inner">
+        <div class="dialog-header">
+          <h2 id="calendar-title">Choose a date</h2>
+          <button class="secondary" id="calendar-close" type="button">Close</button>
+        </div>
+        <div class="calendar-navigation">
+          <button class="secondary calendar-arrow" id="calendar-back" type="button" aria-label="Previous month">‹</button>
+          <label>Month<select id="calendar-month"></select></label>
+          <label>Year<select id="calendar-year"></select></label>
+          <button class="secondary calendar-arrow" id="calendar-next" type="button" aria-label="Next month">›</button>
+        </div>
+        <table class="calendar-grid" aria-label="Calendar days">
+          <thead><tr><th scope="col" abbr="Sunday">Su</th><th scope="col" abbr="Monday">Mo</th><th scope="col" abbr="Tuesday">Tu</th><th scope="col" abbr="Wednesday">We</th><th scope="col" abbr="Thursday">Th</th><th scope="col" abbr="Friday">Fr</th><th scope="col" abbr="Saturday">Sa</th></tr></thead>
+          <tbody id="calendar-days"></tbody>
+        </table>
+        <div id="calendar-releases" class="calendar-releases" hidden>
+          <h3>Game releases</h3>
+          <ul id="calendar-release-list"></ul>
+        </div>
+      </div>
+    </dialog>
     <p id="notice" class="notice" role="status">Loading reports…</p>
 
     <section class="summary" aria-label="Sales totals">

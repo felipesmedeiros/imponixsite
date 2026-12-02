@@ -1,5 +1,6 @@
 import { countMetric, games, includesMonth, isSalesDay, mergeSalesReports, metricKeys, metrics, moneyScale, nameKey, salesInRange, stores, summarizeReportedMetrics, sumMetrics } from './model.mjs';
 import { parseReport, reportWithMapping } from './report.mjs';
+import { initReleaseCalendar } from './calendar.mjs';
 
 const $ = id => document.getElementById(id);
 const api = '/observatory/sales/api/reports';
@@ -538,6 +539,7 @@ $('period').addEventListener('change', () => {
   render();
 });
 $('date-range').addEventListener('submit', applyDates);
+initReleaseCalendar();
 $('import-open').addEventListener('click', () => {
   $('import-form').reset();
   if ($('store').value) $('import-store').value = $('store').value;
