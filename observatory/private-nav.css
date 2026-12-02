@@ -83,3 +83,7 @@ body[data-imponix-private="noema"] .sidebar {
   .imponix-private-bar a { padding-inline: 7px; }
   .imponix-private-bar .imponix-private-brand { letter-spacing: 0.1em; }
 }
+
+@media (max-width: 360px) {
+  .imponix-private-bar .imponix-private-brand { display: none; }
+}
