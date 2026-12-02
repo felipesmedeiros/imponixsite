@@ -91,7 +91,7 @@ async function syncAcquisitions(db, config, now, fetcher, mode, payload, reportI
 
   const { key, query, name, report: reportName } = exports[mode];
   let queryId = payload[key];
-  const waiting = payload => ({ payload, state: 'running', nextAt: now + fiveMinutes });
+  const waiting = payload => ({ payload, state: 'running', nextAt: (Math.floor(now / fiveMinutes) + 1) * fiveMinutes });
   if (!queryId) {
     const queries = await call('ScheduledQueries', null, { allowMissing: true });
     const existing = queries.find(item => item?.query === query && item.name === name);
@@ -106,8 +106,17 @@ async function syncAcquisitions(db, config, now, fetcher, mode, payload, reportI
     return waiting({ ...payload, mode, reportId: report.reportId, requestedAt: now });
   }
   if (!idPattern.test(reportId)) throw new SalesSyncError('format');
-  const [execution] = await call('ScheduledReport/execution/' + reportId, null, { allowMissing: true });
-  const status = execution?.executionStatus?.toLowerCase();
+  const executionPath = 'ScheduledReport/execution/' + reportId;
+  const [execution] = await call(executionPath, null, { allowMissing: true });
+  let status = execution?.executionStatus?.toLowerCase();
+  if (!status && now - requestedAt >= 15 * 60_000) {
+    // Microsoft filters executions to Completed by default, even for failed exports.
+    const [failed] = await call(executionPath + '?executionStatus=Failed', null, { allowMissing: true }).catch(error => {
+      if (!(error instanceof SalesSyncError)) throw error;
+      return [];
+    });
+    if (failed?.executionStatus?.toLowerCase() === 'failed') status = 'failed';
+  }
   if (!['completed', 'failed'].includes(status) && now - requestedAt < oneDay) return waiting({ ...payload, mode, reportId, requestedAt });
   if (status !== 'completed') {
     if (mode === 'hourly') payload.nextHistoryAt = now;
