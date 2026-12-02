@@ -118,12 +118,15 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
         assert.equal(request.headers.get('Authorization'), 'Bearer test-insights-access');
         if (url.pathname.endsWith('/ScheduledQueries')) {
           if (request.method === 'GET') return new Response(null, { status: 404 });
-          assert.match((await request.json()).Query, /FROM Acquisitions .*LAST_3_MONTHS/);
+          const template = await request.json();
+          assert.match(template.Name, /^[A-Za-z0-9]+$/);
+          assert.match(template.Query, /FROM Acquisitions .*LAST_3_MONTHS/);
           return Response.json({ value: [{ queryId: insightsQueryId }] });
         }
         if (url.pathname.endsWith('/ScheduledReport')) {
           const query = await request.json();
           assert.equal(query.QueryId, insightsQueryId);
+          assert.match(query.ReportName, /^[A-Za-z0-9]+$/);
           assert.equal(query.executeNow, true);
           return Response.json({ value: [{ reportId: insightsReportId }] });
         }

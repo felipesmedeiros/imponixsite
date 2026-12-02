@@ -5,8 +5,8 @@ import { fiveMinutes, oneDay, SalesSyncError, upstream, upstreamJson, utcMonth }
 const resource = 'https://manage.devcenter.microsoft.com';
 const insights = resource + '/consumer/insights/v1.1/';
 const query = "SELECT ProductId, TitleName, ProductTypeName, AcquisitionType, SandboxId, DateStamp, PurchaseQuantity, PurchasePriceUSDAmount FROM Acquisitions WHERE ProductId IN ('all') TIMESPAN LAST_3_MONTHS AGGREGATED Daily";
-const queryName = 'Imponix Sales Dashboard - Acquisitions';
-const reportName = 'Imponix Sales Dashboard - Microsoft sales';
+const queryName = 'ImponixSalesAcquisitions';
+const reportName = 'ImponixMicrosoftStoreSales';
 const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const diagnosticWords = new Set(('a access account aggregation all allowed an and api app application available ' +
   'bad be cannot client column combination consumer create date dataset days denied dev does empty endpoint error ' +
