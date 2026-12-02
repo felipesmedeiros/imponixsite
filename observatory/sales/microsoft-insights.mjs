@@ -1,13 +1,16 @@
 import { downloadMicrosoftCsv } from './microsoft-sync.mjs';
 import { microsoftInsightsReports } from './report.mjs';
-import { groupByGame } from './model.mjs';
+import { groupByGame, nameKey } from './model.mjs';
 import { fiveMinutes, oneDay, SalesSyncError, upstream, upstreamJson, utcMonth } from './sync-provider.mjs';
 
 const resource = 'https://manage.devcenter.microsoft.com';
 const insights = resource + '/consumer/insights/v1.1/';
-const query = "SELECT ProductId, TitleName, ProductTypeName, AcquisitionType, SandboxId, DateStamp, PurchaseQuantity, PurchasePriceUSDAmount FROM Acquisitions WHERE ProductId IN ('all') TIMESPAN LAST_3_MONTHS AGGREGATED Daily";
-const queryName = 'ImponixSalesAcquisitions';
-const reportName = 'ImponixMicrosoftStoreSales';
+const acquisitionQuery = "SELECT ProductId, TitleName, ProductTypeName, AcquisitionType, SandboxId, DateStamp, PurchaseQuantity, PurchasePriceUSDAmount FROM Acquisitions WHERE ProductId IN ('all') TIMESPAN ";
+const exports = {
+  daily: { key: 'queryId', query: acquisitionQuery + 'LAST_3_MONTHS AGGREGATED Daily', name: 'ImponixSalesAcquisitions', report: 'ImponixMicrosoftStoreSales' },
+  hourly: { key: 'hourlyQueryId', query: acquisitionQuery + 'LAST_72_HOURS AGGREGATED Hourly', name: 'ImponixRecentAcquisitions', report: 'ImponixRecentStoreSales' },
+};
+const refreshInterval = 60 * 60_000;
 const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const diagnosticWords = new Set(('a access account aggregation all allowed an and api app application available ' +
   'bad be cannot client column combination consumer create date dataset days denied dev does empty endpoint error ' +
@@ -60,6 +63,19 @@ async function getToken(config, fetcher) {
 }
 
 export async function syncMicrosoftInsights(db, row, config, now, fetcher = fetch) {
+  const { reportId, requestedAt, mode: pendingMode, ...payload } = row.payload;
+  const mode = reportId ? pendingMode ?? 'daily'
+    : !payload.queryId || now >= (payload.nextHistoryAt ?? Infinity) ? 'daily' : 'hourly';
+  try {
+    return await syncAcquisitions(db, config, now, fetcher, mode, payload, reportId, requestedAt);
+  } catch (error) {
+    if (mode !== 'hourly' || !(error instanceof SalesSyncError)) throw error;
+    // Continue with the daily export if Microsoft cannot supply the hourly report.
+    return { payload: { ...payload, nextHistoryAt: now }, state: error.message, nextAt: now + refreshInterval };
+  }
+}
+
+async function syncAcquisitions(db, config, now, fetcher, mode, payload, reportId, requestedAt) {
   const accessToken = await getToken(config, fetcher);
   async function call(path, input, { allowMissing = false } = {}) {
     const headers = { Authorization: 'Bearer ' + accessToken };
@@ -73,37 +89,82 @@ export async function syncMicrosoftInsights(db, row, config, now, fetcher = fetc
     return body.value;
   }
 
-  const { reportId, requestedAt } = row.payload;
-  let { queryId } = row.payload;
+  const { key, query, name, report: reportName } = exports[mode];
+  let queryId = payload[key];
   const waiting = payload => ({ payload, state: 'running', nextAt: now + fiveMinutes });
   if (!queryId) {
     const queries = await call('ScheduledQueries', null, { allowMissing: true });
-    const existing = queries.find(item => item?.query === query && item.name === queryName);
-    const entry = existing ?? (await call('ScheduledQueries', { Query: query, Name: queryName, Description: 'Daily game sales for the private Imponix dashboard.' }))[0];
+    const existing = queries.find(item => item?.query === query && item.name === name);
+    const entry = existing ?? (await call('ScheduledQueries', { Query: query, Name: name, Description: 'Game sales for the private Imponix dashboard.' }))[0];
     if (!idPattern.test(entry?.queryId ?? '')) throw new SalesSyncError('format');
     queryId = entry.queryId;
+    payload[key] = queryId;
   }
   if (!reportId) {
     const [report] = await call('ScheduledReport', { QueryId: queryId, ReportName: reportName, Description: 'Paid game acquisitions and gross sales.', executeNow: true });
     if (!idPattern.test(report?.reportId ?? '')) throw new SalesSyncError('format');
-    return waiting({ queryId, reportId: report.reportId, requestedAt: now });
+    return waiting({ ...payload, mode, reportId: report.reportId, requestedAt: now });
   }
   if (!idPattern.test(reportId)) throw new SalesSyncError('format');
   const [execution] = await call('ScheduledReport/execution/' + reportId, null, { allowMissing: true });
   const status = execution?.executionStatus?.toLowerCase();
-  if (!['completed', 'failed'].includes(status) && now - requestedAt < oneDay) return waiting(row.payload);
-  if (status !== 'completed') return { payload: { queryId }, state: 'provider', nextAt: now + oneDay };
+  if (!['completed', 'failed'].includes(status) && now - requestedAt < oneDay) return waiting({ ...payload, mode, reportId, requestedAt });
+  if (status !== 'completed') {
+    if (mode === 'hourly') payload.nextHistoryAt = now;
+    return { payload, state: 'provider', nextAt: now + refreshInterval };
+  }
 
   const text = await downloadMicrosoftCsv(execution.reportAccessSecureLink, fetcher);
   const months = [utcMonth(requestedAt, -2), utcMonth(requestedAt, -1), utcMonth(requestedAt)];
-  let daily;
-  try { daily = microsoftInsightsReports(text, months, { daily: true }); } catch { throw new SalesSyncError('format'); }
+  let incoming;
+  try { incoming = microsoftInsightsReports(text, months, { daily: true }); } catch { throw new SalesSyncError('format'); }
+  // The first calendar day in a rolling 72-hour export is usually incomplete.
+  const recentFrom = new Date(requestedAt - 2 * oneDay).toISOString().slice(0, 10);
+  const recentThrough = new Date(requestedAt).toISOString().slice(0, 10);
+  const { daily, hourlyGames } = await mergeAcquisitions(db, incoming, months, mode, recentFrom, recentThrough, payload.hourlyGames);
   const days = Object.entries(daily);
   const reports = Object.fromEntries(months.flatMap(month => {
     const rows = days.filter(([day]) => day.startsWith(month)).flatMap(([, entries]) => entries);
     return rows.length ? [[month, groupByGame(rows)]] : [];
   }));
-  return { payload: { queryId }, reports, daily, complete: true, state: days.length ? 'ready' : 'empty', nextAt: now + oneDay };
+  if (mode === 'daily' || !payload.nextHistoryAt) payload.nextHistoryAt = now + oneDay;
+  return { payload: { ...payload, hourlyGames }, reports, daily, complete: true, state: days.length ? 'ready' : 'empty',
+    nextAt: now + (mode === 'daily' ? fiveMinutes : refreshInterval) };
+}
+
+async function mergeAcquisitions(db, incoming, months, mode, from, to, savedHourlyGames = {}) {
+  let previous = {};
+  try {
+    const { results } = await db.prepare("SELECT body FROM sales_daily_reports WHERE store='microsoft' AND month BETWEEN ? AND ?")
+      .bind(months[0], months.at(-1)).all();
+    previous = Object.assign({}, ...results.map(row => JSON.parse(row.body)));
+  } catch (error) {
+    if (!/no such table:\s*(?:main\.)?sales_daily_reports\b/i.test(error.message)) throw error;
+  }
+  const recent = day => day >= from && day <= to;
+  const hourlyGames = Object.fromEntries(Object.entries(savedHourlyGames).filter(([day]) => recent(day)));
+  const daily = { ...previous };
+  for (const [day, rows] of Object.entries(incoming)) {
+    const historical = daily[day] ?? [];
+    const knownHourly = new Set(hourlyGames[day]);
+    const combined = new Map(rows.map(row => [nameKey(row.game), row]));
+    if (mode === 'hourly') {
+      if (!recent(day)) continue;
+      for (const key of combined.keys()) knownHourly.add(key);
+      hourlyGames[day] = [...knownHourly];
+      for (const row of historical) {
+        const key = nameKey(row.game);
+        if (!combined.has(key)) combined.set(key, row);
+      }
+    } else {
+      for (const row of historical) {
+        const key = nameKey(row.game);
+        if (knownHourly.has(key)) combined.set(key, row);
+      }
+    }
+    daily[day] = [...combined.values()];
+  }
+  return { daily, hourlyGames };
 }
 
 function requestStage(path, input) {

@@ -135,8 +135,9 @@ uses the app credential to import paid game acquisitions and gross USD sales
 for the current and two previous months. Financial statements take precedence
 for figures they provide. Earnings and refund figures do not come from Insights.
 
-Cloudflare checks for due work every five minutes. After a successful run each
-store refreshes approximately daily. Steam initially fetches the current
+Cloudflare checks for due work every five minutes. Microsoft Store sales use
+the hourly Acquisitions export for recent dates and a daily export for older
+dates. Steam and Microsoft earnings refresh approximately daily. Steam initially fetches the current
 Pacific calendar month and the preceding two, then applies Steam's updated
 dates as they arrive. Microsoft requests an Earnings export, checks it as it
 processes, and saves rows for the current and previous transaction months.

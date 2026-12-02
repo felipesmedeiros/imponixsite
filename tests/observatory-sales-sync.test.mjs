@@ -15,6 +15,8 @@ const client = '00000000-0000-4000-8000-000000000002';
 const exportId = '00000000-0000-4000-8000-000000000003';
 const insightsQueryId = '00000000-0000-4000-8000-000000000004';
 const insightsReportId = '00000000-0000-4000-8000-000000000005';
+const hourlyQueryId = '00000000-0000-4000-8000-000000000006';
+const hourlyReportId = '00000000-0000-4000-8000-000000000007';
 const key = '9007199254740993123';
 const sale = { line_item_type: 'Package', package_sale_type: 'Steam', primary_appid: 3463400,
   gross_units_sold: 3, net_units_sold: 2, gross_sales_usd: '29.9700', gross_returns_usd: '-9.9900', net_sales_usd: '19.3200' };
@@ -68,6 +70,8 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
     .sort((a, b) => a === 'index.js' ? -1 : b === 'index.js' ? 1 : a.localeCompare(b));
   assert.deepEqual(config.triggers.crons, ['*/5 * * * *']);
   const month = utcMonth(Date.now(), -1);
+  const today = new Date().toISOString().slice(0, 10);
+  const incompleteDay = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
   let tokenCalls = 0, exportCalls = 0, steamCalls = 0;
   const runtime = new Miniflare({
     modules: modules.map(path => ({ type: 'ESModule', path: resolve(build, path) })),
@@ -120,21 +124,33 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
           if (request.method === 'GET') return new Response(null, { status: 404 });
           const template = await request.json();
           assert.match(template.Name, /^[A-Za-z0-9]+$/);
-          assert.match(template.Query, /FROM Acquisitions .*LAST_3_MONTHS/);
+          assert.match(template.Query, /FROM Acquisitions .*TIMESPAN (LAST_3_MONTHS AGGREGATED Daily|LAST_72_HOURS AGGREGATED Hourly)$/);
+          if (template.Query.endsWith('Hourly')) return Response.json({ value: [{ queryId: hourlyQueryId }] });
           return Response.json({ value: [{ queryId: insightsQueryId }] });
         }
         if (url.pathname.endsWith('/ScheduledReport')) {
           const query = await request.json();
-          assert.equal(query.QueryId, insightsQueryId);
           assert.match(query.ReportName, /^[A-Za-z0-9]+$/);
           assert.equal(query.executeNow, true);
+          if (query.QueryId === hourlyQueryId) return Response.json({ value: [{ reportId: hourlyReportId }] });
+          assert.equal(query.QueryId, insightsQueryId);
           return Response.json({ value: [{ reportId: insightsReportId }] });
+        }
+        if (url.pathname.endsWith('/execution/' + hourlyReportId)) {
+          return Response.json({ value: [{ executionStatus: 'Completed', reportAccessSecureLink: 'https://reports.blob.core.windows.net/store/hourly.csv?sig=fixture' }] });
         }
         assert.ok(url.pathname.endsWith('/execution/' + insightsReportId));
         return Response.json({ value: [{ executionStatus: 'Completed', reportAccessSecureLink: 'https://reports.blob.core.windows.net/store/acquisitions.csv?sig=fixture' }] });
       }
       assert.equal(url.hostname, 'reports.blob.core.windows.net');
       assert.equal(request.headers.has('Authorization'), false);
+      if (url.pathname.endsWith('/hourly.csv')) return new Response([
+        'ProductId,TitleName,ProductTypeName,AcquisitionType,SandboxId,DateStamp,PurchaseQuantity,PurchasePriceUSDAmount',
+        `9P8B0VS2RP9N,NOEMA,Game,Paid,RETAIL,${incompleteDay}T21:00:00Z,200,800`,
+        `9P8B0VS2RP9N,NOEMA,Game,Paid,RETAIL,${today}T00:00:00Z,2,8.120032`,
+        `9P8B0VS2RP9N,NOEMA,Game,Paid,RETAIL,${today}T01:00:00Z,3,12.23`,
+        `9P8B0VS2RP9N,NOEMA,Game,Prepaid code,RETAIL,${today}T00:00:00Z,1,0`,
+      ].join('\n'));
       if (url.pathname.endsWith('/acquisitions.csv')) return new Response([
         'ProductId,TitleName,ProductTypeName,AcquisitionType,SandboxId,DateStamp,PurchaseQuantity,PurchasePriceUSDAmount',
         `9NPNG9SC6W4W,Game Store Chronicle,Game,Paid,RETAIL,${month}-15,3,30.123456`,
@@ -219,5 +235,17 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
     assert.equal(empty.state, 'empty');
     assert.ok(empty.lastSuccess);
     assert.deepEqual((await (await get('reports')).json()).reports, reports);
+
+    assert.equal((await post('sync', { store: 'microsoft-insights' })).status, 202);
+    assert.equal((await cron()).status, 200);
+    assert.equal((await post('sync', { store: 'microsoft-insights' })).status, 202);
+    assert.equal((await cron()).status, 200);
+    const insightsRefresh = await database.prepare("SELECT last_success, next_at FROM sales_sync_state WHERE store='microsoft-insights'").first();
+    assert.equal(insightsRefresh.next_at - Date.parse(insightsRefresh.last_success), 60 * 60_000);
+    const { daily: recent } = await (await get('reports?from=' + incompleteDay + '&to=' + today)).json();
+    assert.deepEqual(recent.filter(row => row.store === 'microsoft').map(row => [row.day, row.rows[0].units, row.rows[0].gross]),
+      [[today, 5, 203500]]);
+    const oldAfterHourly = await (await get('reports?from=' + day + '&to=' + day)).json();
+    assert.deepEqual(oldAfterHourly.daily, daily);
   } finally { await runtime.dispose(); }
 });

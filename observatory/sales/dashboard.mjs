@@ -7,6 +7,7 @@ const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD
 const copies = new Intl.NumberFormat('en-US');
 const monthFormat = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const dateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const syncDateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 const dayFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const monthLabel = value => monthFormat.format(new Date(value + '-01T00:00:00Z'));
 const formatted = (key, value) => value == null ? '—' : countMetric(key) ? copies.format(value) : money.format(value / moneyScale);
@@ -237,9 +238,16 @@ async function request(init, path = api) {
   return data;
 }
 
+function requestDaily(from, to) {
+  return request(undefined, api + '?' + new URLSearchParams({ from, to }));
+}
+
 async function load() {
-  const result = await request();
+  const range = dateRange;
+  const requestId = dateRequest;
+  const [result, dated] = await Promise.all([request(), range && requestDaily(range.from, range.to)]);
   reports = result.reports;
+  if (dated && range === dateRange && requestId === dateRequest) dateRange = { ...range, daily: dated.daily };
   populateFilters();
   render();
   $('import-open').disabled = false;
@@ -256,7 +264,7 @@ async function applyDates(event) {
   $('date-apply').disabled = true;
   status('notice', 'Loading daily sales…');
   try {
-    const { daily } = await request(undefined, api + '?' + new URLSearchParams({ from, to }));
+    const { daily } = await requestDaily(from, to);
     if (requestId !== dateRequest) return;
     dateRange = { from, to, daily };
     populateFilters();
@@ -281,12 +289,17 @@ const syncMessages = {
   provider: 'The storefront could not be reached or returned an error.',
 };
 let syncTimer;
+let syncRequest = 0;
+const lastSyncSuccess = new Map();
 const pending = state => ['queued', 'running', 'export-expired'].includes(state);
 
 async function loadSync() {
   clearTimeout(syncTimer);
+  const requestId = ++syncRequest;
+  let delay = 5 * 60_000;
   try {
     const connections = await request(undefined, syncApi);
+    if (requestId !== syncRequest) return;
     for (const [store, { state, lastSuccess }] of Object.entries(connections)) {
       let message = syncMessages[state];
       if (state === 'not-configured') message = store === 'steam'
@@ -294,25 +307,26 @@ async function loadSync() {
         : 'Add the Microsoft Entra application settings in Cloudflare to connect.';
       if (state === 'authorization') message = 'Sign in to Microsoft with a Partner Center Financial contributor account.';
       if (store === 'microsoft-insights' && state === 'empty') message = 'Connected. Microsoft returned no paid game sales in the latest check.';
-      if (lastSuccess) message += ' Last successful check ' + dateFormat.format(new Date(lastSuccess)) + '.';
+      if (lastSuccess) message += ' Last successful check ' + syncDateFormat.format(new Date(lastSuccess)) + '.';
       $(store + '-sync-status').textContent = message;
       $(store + '-sync-run').hidden = ['authorization', 'not-configured'].includes(state);
       $(store + '-sync-run').disabled = pending(state);
     }
     $('microsoft-connect').hidden = !['authorization', 'permission'].includes(connections.microsoft.state);
     if (Object.values(connections).some(connection => pending(connection.state))) {
-      syncTimer = setTimeout(checkSync, 30_000);
-      return true;
+      delay = 30_000;
     }
-    return false;
+    if (Object.entries(connections).some(([store, { lastSuccess }]) =>
+      lastSyncSuccess.has(store) && lastSyncSuccess.get(store) !== lastSuccess)) {
+      await load();
+      if (requestId !== syncRequest) return;
+    }
+    for (const [store, { lastSuccess }] of Object.entries(connections)) lastSyncSuccess.set(store, lastSuccess);
   } catch (error) {
-    status('sync-notice', error.message, true);
-    return false;
+    if (requestId === syncRequest) status('sync-notice', error.message, true);
+  } finally {
+    if (requestId === syncRequest) syncTimer = setTimeout(loadSync, delay);
   }
-}
-
-async function checkSync() {
-  if (!(await loadSync())) await load().catch(error => status('notice', error.message, true));
 }
 
 async function queueSync(store) {
