@@ -116,6 +116,22 @@ test('sales trends show all periods, including gaps and ranges beyond the old li
   assert.equal(salesTrendPeriods(daily, { from: firstSalesDay, to: '2026-12-02' }).byDay, false);
 });
 
+test('the chart can group the same selected dates by day or month', () => {
+  const range = { from: '2026-11-01', to: '2026-11-30' };
+  const statement = { month: '2026-11', store: 'steam' };
+  const daily = [{ ...statement, day: '2026-11-02' }];
+  const totals = salesInRange([statement], daily, range.from, range.to);
+  assert.deepEqual(totals, [statement]);
+  const days = salesTrendPeriods(daily, range, 'day');
+  assert.equal(days.byDay, true);
+  assert.equal(days.periods.length, 30);
+  assert.equal(days.periods[0], range.from);
+  assert.equal(days.periods.at(-1), range.to);
+  assert.deepEqual(salesTrendPeriods(totals, range, 'month'), { byDay: false, periods: ['2026-11'] });
+  assert.deepEqual(salesTrendPeriods(daily, range, 'month'), { byDay: false, periods: ['2026-11'] });
+  assert.deepEqual(salesTrendPeriods([], range, 'day'), { byDay: true, periods: [] });
+});
+
 test('the native Steam country CSV adds net figures without replacing statement totals', () => {
   const supplement = countryReport();
   assert.equal(supplement.kind, 'steam-net');
@@ -153,6 +169,7 @@ test('built Worker serves private sales, isolates D1 data and safely handles rep
     assert.match(html, /Game sales/);
     assert.match(html, /Imponix earnings/);
     assert.match(html, /id="release-calendar"/);
+    assert.match(html, /id="trend-group"/);
     assert.match((await get(page + 'calendar.mjs')).headers.get('Content-Type'), /javascript/);
     assert.match(await (await get('/observatory/')).text(), /href="\/observatory\/sales\/"/);
     assert.match((await get(page + 'report.mjs')).headers.get('Content-Type'), /javascript/);

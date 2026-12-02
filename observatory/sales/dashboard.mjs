@@ -1,4 +1,4 @@
-import { countMetric, firstSalesDay, firstSalesMonth, games, includesMonth, isSelectableSalesDay, mergeSalesReports, metricKeys, metrics, moneyScale, nameKey, refundShare, salesInRange, salesTrendPeriods, stores, summarizeReportedMetrics, sumMetrics } from './model.mjs';
+import { countMetric, firstSalesDay, firstSalesMonth, games, includesMonth, isSelectableSalesDay, mergeSalesReports, metricKeys, metrics, moneyScale, nameKey, refundShare, salesInRange, salesMonthEnd, salesTrendPeriods, stores, summarizeReportedMetrics, sumMetrics } from './model.mjs';
 import { parseReport, reportWithMapping } from './report.mjs';
 import { initReleaseCalendar } from './calendar.mjs';
 
@@ -23,6 +23,7 @@ dialog.append(gameOptions);
 let reports = [];
 let dateRange = null;
 let dateRequest = 0;
+let trendDaily = null;
 let draft = null;
 let gameInputs = new Map();
 let reading = 0;
@@ -90,17 +91,18 @@ function populateFilters() {
   game.value = catalog.some(([key]) => key === chosenGame) ? chosenGame : '';
 }
 
-function renderTrend(sales, selectedStore) {
+function renderTrend(sales, selectedStore, range, grouping, message) {
   const trend = $('trend');
   const metric = $('trend-metric').value;
-  const { byDay, periods } = salesTrendPeriods(sales, dateRange);
+  const { byDay, periods } = salesTrendPeriods(sales, range, grouping);
   $('trend-title').textContent = byDay ? 'Sales by day' : 'Sales by month';
-  $('trend-description').textContent = metric === 'gross' ? 'Reported sales before refunds, in USD.' : 'Store-reported net sales in USD.';
+  const measure = metric === 'gross' ? 'Reported sales before refunds, in USD.' : 'Store-reported net sales in USD.';
+  $('trend-description').textContent = byDay ? measure + ' Daily reports only.' : measure;
   const periodFor = report => byDay ? report.day : report.month;
   const activeStores = selectedStore ? [selectedStore] : storeKeys;
   for (const item of $('trend-legend').children) item.hidden = !activeStores.includes(item.dataset.store);
   if (!periods.length) {
-    trend.replaceChildren(el('p', 'No sales reports for this selection.', 'empty'));
+    trend.replaceChildren(el('p', message ?? (byDay ? 'No daily sales reports for this selection.' : 'No sales reports for this selection.'), 'empty'));
     return;
   }
   const groups = new Map();
@@ -167,6 +169,32 @@ function renderTrend(sales, selectedStore) {
     row.append(button, detail);
     return row;
   }));
+}
+
+function filterSales(sales, store, game) {
+  return sales.filter(report => !store || report.store === store)
+    .map(report => ({ ...report, rows: report.rows.filter(row => !game || nameKey(row.game) === game) }))
+    .filter(report => report.rows.length);
+}
+
+function renderSalesTrend(sales, monthly, month, store, game) {
+  const grouping = $('trend-group')?.value ?? 'auto';
+  if (grouping !== 'day') return renderTrend(sales, store, dateRange, grouping);
+
+  // Complete monthly statements remain in the totals, even when daily rows are charted.
+  if (dateRange) return renderTrend(filterSales(dateRange.daily, store, game), store, dateRange, grouping);
+
+  const latestMonth = month || monthly.reduce((latest, report) => report.month > latest ? report.month : latest, '');
+  if (!latestMonth) return renderTrend([], store, null, grouping);
+  const from = month > firstSalesMonth ? month + '-01' : firstSalesDay;
+  const to = latestMonth === currentDay.slice(0, 7) ? currentDay : salesMonthEnd(latestMonth);
+  if (trendDaily?.from !== from || trendDaily?.to !== to) {
+    trendDaily = { from, to };
+    loadTrendDaily(trendDaily);
+  }
+  const dailySales = filterSales(trendDaily.daily ?? [], store, game);
+  const message = trendDaily.daily ? undefined : trendDaily.error ?? 'Loading daily sales…';
+  renderTrend(dailySales, store, { from, to }, grouping, message);
 }
 
 function renderBreakdown(rows, title, selectedGame) {
@@ -242,10 +270,8 @@ function render() {
   const matching = reports.filter(report => report.month >= firstSalesMonth
     && (dateRange || !month || report.month === month) && (!store || report.store === store));
   const monthly = mergeSalesReports(matching);
-  const selected = dateRange ? salesInRange(monthly, dateRange.daily.filter(report => !store || report.store === store), dateRange.from, dateRange.to) : monthly;
-  const sales = selected
-    .map(report => ({ ...report, rows: report.rows.filter(row => !game || nameKey(row.game) === game) }))
-    .filter(report => report.rows.length);
+  const selected = dateRange ? salesInRange(monthly, dateRange.daily, dateRange.from, dateRange.to) : monthly;
+  const sales = filterSales(selected, store, game);
   const rows = sales.flatMap(report => report.rows.map(row => ({ ...row, store: report.store })));
   const totals = summarizeReportedMetrics(rows);
   for (const key of metricKeys) renderMetric($(key), key, totals[key]);
@@ -266,7 +292,7 @@ function render() {
     : 'Date ranges use daily figures for partial months. Older monthly statements are included when the whole month is selected.';
   const message = dateRange ? (rows.length ? rangeCoverage + ' ' + coverage : 'No daily or complete monthly reports match the selected dates.') : coverage;
   status('notice', dateRange || rows.length || !reports.length ? message : 'No sales reports match the selected filters.');
-  renderTrend(sales, store);
+  renderSalesTrend(sales, monthly, month, store, game);
   renderBreakdown(rows, game ? $('game').selectedOptions[0].textContent : '', game);
   renderPayouts(matching.filter(report => report.kind === 'payout' && (!dateRange || includesMonth(report.month, dateRange.from, dateRange.to))));
   renderSources(dateRange ? '' : month);
@@ -290,11 +316,22 @@ function requestDaily(from, to) {
   return request(undefined, api + '?' + new URLSearchParams({ from, to }));
 }
 
+async function loadTrendDaily(pending) {
+  try {
+    const { daily } = await requestDaily(pending.from, pending.to);
+    pending.daily = daily;
+  } catch (error) {
+    pending.error = error.message;
+  }
+  if (trendDaily === pending && !dateRange && $('trend-group')?.value === 'day') render();
+}
+
 async function load() {
   const range = dateRange;
   const requestId = dateRequest;
   const [result, dated] = await Promise.all([request(), range && requestDaily(range.from, range.to)]);
   reports = result.reports;
+  trendDaily = null;
   if (dated && range === dateRange && requestId === dateRequest) dateRange = { ...range, daily: dated.daily };
   populateFilters();
   render();
@@ -529,6 +566,10 @@ async function save() {
 }
 
 for (const id of ['store', 'game', 'trend-metric']) $(id).addEventListener('change', render);
+$('trend-group')?.addEventListener('change', () => {
+  if (trendDaily?.error) trendDaily = null;
+  render();
+});
 document.addEventListener('click', event => {
   const row = event.target.closest('.trend-bar')?.parentElement;
   const open = $('trend').querySelector('[data-open]');
@@ -557,7 +598,8 @@ $('date-range').addEventListener('submit', applyDates);
 $('date-from').min = $('date-to').min = firstSalesDay;
 $('date-from').value = firstSalesDay;
 const today = new Date();
-$('date-to').value = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())).toISOString().slice(0, 10);
+const currentDay = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())).toISOString().slice(0, 10);
+$('date-to').value = currentDay;
 initReleaseCalendar();
 $('import-open').addEventListener('click', () => {
   $('import-form').reset();

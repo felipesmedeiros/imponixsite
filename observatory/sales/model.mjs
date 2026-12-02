@@ -34,10 +34,13 @@ export const isSalesDay = value => typeof value === 'string' && isMonth(value.sl
   && new Date(value).toISOString().slice(0, 10) === value;
 export const isSelectableSalesDay = value => isSalesDay(value) && value >= firstSalesDay;
 
-export function includesMonth(month, from, to) {
+export function salesMonthEnd(month) {
   const [year, number] = month.split('-').map(Number);
-  const lastDay = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
-  return from <= month + '-01' && to >= lastDay;
+  return new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
+}
+
+export function includesMonth(month, from, to) {
+  return from <= month + '-01' && to >= salesMonthEnd(month);
 }
 
 export function salesInRange(monthly, daily, from, to) {
@@ -48,12 +51,13 @@ export function salesInRange(monthly, daily, from, to) {
   return complete.concat(daily.filter(({ store, month, day }) => day >= from && day <= to && !covered.has(store + month)));
 }
 
-export function salesTrendPeriods(sales, range) {
-  if (!sales.length) return { byDay: false, periods: [] };
+export function salesTrendPeriods(sales, range, grouping = 'auto') {
+  if (!sales.length) return { byDay: grouping === 'day', periods: [] };
   const months = sales.map(report => report.month).sort();
   const from = range?.from ?? months[0] + '-01';
   const to = range?.to ?? months.at(-1) + '-01';
-  const byDay = Boolean(range && sales.every(report => report.day) && Date.parse(to) - Date.parse(from) < 366 * 86_400_000);
+  const byDay = grouping === 'day' || Boolean(grouping === 'auto' && range
+    && sales.every(report => report.day) && Date.parse(to) - Date.parse(from) < 366 * 86_400_000);
   const cursor = new Date(byDay ? from : from.slice(0, 7) + '-01');
   const end = Date.parse(to);
   const periods = [];

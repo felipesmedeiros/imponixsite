@@ -68,6 +68,7 @@ select { appearance: none; padding-right: 33px; background-image: linear-gradien
 .panel-heading { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 19px; }
 .panel h2, .sources h2, .dialog-header h2 { margin: 0; font-size: 1.125rem; letter-spacing: -.02em; }
 .panel-heading p { font-size: .875rem; margin-top: 5px; }
+.trend-controls { display: flex; flex-wrap: wrap; gap: 12px; }
 
 .legend { display: flex; flex-wrap: wrap; margin: 2px 0 0; padding: 0; list-style: none; gap: 13px; font-size: .875rem; color: var(--muted); }
 .steam { --store-color: var(--steam); }
