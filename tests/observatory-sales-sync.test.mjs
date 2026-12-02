@@ -117,7 +117,7 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
       if (url.hostname === 'manage.devcenter.microsoft.com') {
         assert.equal(request.headers.get('Authorization'), 'Bearer test-insights-access');
         if (url.pathname.endsWith('/ScheduledQueries')) {
-          if (request.method === 'GET') return Response.json({ value: [] });
+          if (request.method === 'GET') return new Response(null, { status: 404 });
           assert.match((await request.json()).Query, /FROM Acquisitions .*LAST_3_MONTHS/);
           return Response.json({ value: [{ queryId: insightsQueryId }] });
         }

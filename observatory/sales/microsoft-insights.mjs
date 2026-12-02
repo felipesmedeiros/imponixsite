@@ -51,13 +51,13 @@ async function getToken(config, fetcher) {
 
 export async function syncMicrosoftInsights(db, row, config, now, fetcher = fetch) {
   const accessToken = await getToken(config, fetcher);
-  async function call(path, input, { pending = false } = {}) {
+  async function call(path, input, { allowMissing = false } = {}) {
     const headers = { Authorization: 'Bearer ' + accessToken };
     const stage = requestStage(path, input);
     const response = await request(fetcher, insights + path, input
       ? { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(input) }
       : { headers }, stage);
-    if (pending && response.status === 404) return [];
+    if (allowMissing && response.status === 404) return [];
     const body = await jsonResponse(response, stage);
     if (!Array.isArray(body.value)) throw new SalesSyncError('format');
     return body.value;
@@ -67,7 +67,7 @@ export async function syncMicrosoftInsights(db, row, config, now, fetcher = fetc
   let { queryId } = row.payload;
   const waiting = payload => ({ payload, state: 'running', nextAt: now + fiveMinutes });
   if (!queryId) {
-    const queries = await call('ScheduledQueries');
+    const queries = await call('ScheduledQueries', null, { allowMissing: true });
     const existing = queries.find(item => item?.query === query && item.name === queryName);
     const entry = existing ?? (await call('ScheduledQueries', { Query: query, Name: queryName, Description: 'Daily game sales for the private Imponix dashboard.' }))[0];
     if (!idPattern.test(entry?.queryId ?? '')) throw new SalesSyncError('format');
@@ -79,7 +79,7 @@ export async function syncMicrosoftInsights(db, row, config, now, fetcher = fetc
     return waiting({ queryId, reportId: report.reportId, requestedAt: now });
   }
   if (!idPattern.test(reportId)) throw new SalesSyncError('format');
-  const [execution] = await call('ScheduledReport/execution/' + reportId, null, { pending: true });
+  const [execution] = await call('ScheduledReport/execution/' + reportId, null, { allowMissing: true });
   const status = execution?.executionStatus?.toLowerCase();
   if (!['completed', 'failed'].includes(status) && now - requestedAt < oneDay) return waiting(row.payload);
   if (status !== 'completed') return { payload: { queryId }, state: 'provider', nextAt: now + oneDay };
