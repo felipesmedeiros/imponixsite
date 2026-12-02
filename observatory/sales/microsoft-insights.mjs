@@ -8,6 +8,12 @@ const query = "SELECT ProductId, TitleName, ProductTypeName, AcquisitionType, Sa
 const queryName = 'Imponix Sales Dashboard - Acquisitions';
 const reportName = 'Imponix Sales Dashboard - Microsoft sales';
 const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const diagnosticWords = new Set(('a access account aggregation all allowed an and api app application available ' +
+  'bad be cannot client column combination consumer create date dataset days denied dev does empty endpoint error ' +
+  'exist failed filter for found have id identifier incorrect invalid is limit management manager maximum minimum ' +
+  'missing must name no not null of on or partner permission please product provided publisher query range report ' +
+  'request required rights role seller service settings should specified supported syntax template tenant that the this ' +
+  'timespan to token too unable unauthorized unknown unsupported user valid value was with words you your').split(' '));
 
 async function jsonResponse(response, stage) {
   let body;
@@ -18,9 +24,12 @@ async function jsonResponse(response, stage) {
   if (status >= 400) {
     const codes = Array.isArray(body?.error_codes) ? body.error_codes.filter(Number.isSafeInteger).slice(0, 4) : [];
     // Error messages can contain account identifiers and request details.
-    const message = [body?.error, body?.message, body?.error?.code].filter(value => typeof value === 'string').join(' ');
-    console.warn('Microsoft Store Insights request failed', { stage, status, codes,
-      authorization: /invalid_client|invalid_resource|unauthori[sz]ed|permission|forbidden|access denied|manager role/i.test(message),
+    const message = [body?.error, body?.message, body?.Message, body?.error?.code, body?.error?.message]
+      .filter(value => typeof value === 'string').join(' ');
+    const reason = (message.toLowerCase().match(/[a-z0-9]+/g) ?? []).slice(0, 60)
+      .map(word => diagnosticWords.has(word) ? word : '…').join(' ');
+    console.warn('Microsoft Store Insights request failed', { stage, status, codes, reason,
+      contentType: response.headers.get('Content-Type')?.split(';')[0],
     });
     throw new SalesSyncError([401, 403].includes(status) ? 'permission' : 'provider');
   }
