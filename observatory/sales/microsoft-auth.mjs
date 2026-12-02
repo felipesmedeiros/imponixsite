@@ -29,16 +29,20 @@ export async function startMicrosoft(config) {
   return { url: url.href, cookie: cookie(state + '.' + verifier, 600) };
 }
 
-export async function receiveMicrosoft(request, config, fetcher = fetch) {
-  const params = new URL(request.url).searchParams;
+export function microsoftCallbackGrant(request, url = new URL(request.url)) {
+  const params = url.searchParams;
   const saved = request.headers.get('Cookie')?.split(';').map(item => item.trim()).find(item => item.startsWith(cookieName + '='));
   const [state, verifier] = saved?.slice(cookieName.length + 1).split('.') ?? [];
   const code = params.get('code');
-  if (!code || code.length > 4096 || !state || !verifier || params.get('state') !== state) {
-    throw new SalesSyncError('authorization');
-  }
+  if (!code || code.length > 4096 || !state || !verifier || params.get('state') !== state) return null;
+  return { code, code_verifier: verifier };
+}
+
+export async function receiveMicrosoft(request, config, fetcher = fetch) {
+  const grant = microsoftCallbackGrant(request);
+  if (!grant) throw new SalesSyncError('authorization');
   return requestToken(config, {
-    grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: callbackUrl,
+    grant_type: 'authorization_code', ...grant, redirect_uri: callbackUrl,
   }, fetcher);
 }
 

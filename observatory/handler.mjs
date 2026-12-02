@@ -4,6 +4,7 @@ import { verifyAccess } from './auth.mjs';
 import { catalogFor } from './catalogs.mjs';
 import { HistoryStore, downloadChunk } from './store.mjs';
 import { handleSalesReports } from './sales/handler.mjs';
+import { callbackPath, microsoftCallbackGrant } from './sales/microsoft-auth.mjs';
 import { handleSalesSync, salesSyncPaths } from './sales/sync.mjs';
 
 const headers = { 'Cache-Control': 'private, no-store, max-age=0', 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Vary': 'Cookie, Cf-Access-Jwt-Assertion', 'Content-Security-Policy': "frame-ancestors 'self'" };
@@ -66,7 +67,12 @@ export async function handleObservatory(request, env, { authorize, config = acce
   const safeNavigation = ['GET', 'HEAD'].includes(request.method)
     && request.headers.get('Sec-Fetch-Mode') === 'navigate'
     && request.headers.get('Sec-Fetch-Dest') === 'document';
-  if (request.headers.get('Sec-Fetch-Site') === 'cross-site' && !safeNavigation) return json({ error: 'Cross-site requests are not allowed.' }, 403);
+  if (request.headers.get('Sec-Fetch-Site') === 'cross-site' && !safeNavigation) {
+    // Microsoft's redirect can arrive without complete navigation metadata.
+    // Only a matching OAuth state cookie may take this callback through to PKCE verification.
+    const pendingMicrosoftCallback = request.method === 'GET' && url.pathname === callbackPath && microsoftCallbackGrant(request, url);
+    if (!pendingMicrosoftCallback) return json({ error: 'Cross-site requests are not allowed.' }, 403);
+  }
   if (!['GET', 'HEAD', 'POST'].includes(request.method)) return json({ error: 'Method not allowed.' }, 405);
   if (request.method === 'POST' && request.headers.get('Origin') !== url.origin) return json({ error: 'Same-origin requests are required.' }, 403);
   const path = url.pathname;

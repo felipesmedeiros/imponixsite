@@ -135,12 +135,16 @@ test('the built Worker protects sync, completes both cron flows and preserves st
     const authorize = new URL((await connection.json()).url);
     assert.equal(authorize.searchParams.get('redirect_uri'), 'https://imponix.com' + api + 'microsoft-callback');
     assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256');
-    const callback = state => runtime.dispatchFetch(base + api + 'microsoft-callback?code=fixture&state=' + state, {
-      headers: { Cookie: cookie }, redirect: 'manual',
+    const callback = (state, headers = {}) => runtime.dispatchFetch(base + api + 'microsoft-callback?code=fixture&state=' + state, {
+      headers: { Cookie: cookie, ...headers }, redirect: 'manual',
     });
+    const redirectMetadata = { 'Sec-Fetch-Site': 'cross-site' };
+    const state = authorize.searchParams.get('state');
+    assert.equal((await callback('wrong', redirectMetadata)).status, 403);
+    assert.equal((await callback(state, { ...redirectMetadata, Cookie: '' })).status, 403);
     assert.match((await callback('wrong')).headers.get('Location'), /microsoft=failed/);
     assert.equal(tokenCalls, 0);
-    assert.match((await callback(authorize.searchParams.get('state'))).headers.get('Location'), /microsoft=connected/);
+    assert.match((await callback(state, redirectMetadata)).headers.get('Location'), /microsoft=connected/);
     assert.equal((await (await get('sync')).json()).microsoft.state, 'queued');
     assert.equal((await cron()).status, 200);
     const started = await (await get('sync')).json();
