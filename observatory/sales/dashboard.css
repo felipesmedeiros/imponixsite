@@ -50,6 +50,8 @@ select { appearance: none; padding-right: 33px; background-image: linear-gradien
 .metric.emphasized { border-color: #875663; background: #282332; }
 .metric h2 { font-size: .875rem; color: var(--muted); font-weight: 600; margin: 0 0 11px; }
 .metric output { font-size: clamp(1.25rem, 2.5vw, 2.1rem); letter-spacing: -.045em; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.partial-amount { display: block; margin-top: 2px; color: #ffd59f; font-size: .7rem; font-weight: 600; letter-spacing: normal; }
+.bar-row .partial-amount { display: inline; margin-inline-start: .4em; }
 .panel { padding: 22px; }
 .panel-heading { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 19px; }
 .panel h2, .sources h2, .dialog-header h2 { margin: 0; font-size: 1.125rem; letter-spacing: -.02em; }

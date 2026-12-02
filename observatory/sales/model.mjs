@@ -37,6 +37,17 @@ export function sumMetrics(rows) {
   }));
 }
 
+export function summarizeReportedMetrics(rows) {
+  return Object.fromEntries(metricKeys.map(key => {
+    const values = rows.map(row => row[key]).filter(value => value != null);
+    return [key, {
+      value: values.length ? values.reduce((sum, value) => sum + value, 0) : null,
+      reported: values.length,
+      total: rows.length,
+    }];
+  }));
+}
+
 export function groupByGame(products, gameFor = product => product.game) {
   const groups = new Map();
   for (const product of products) {
@@ -76,7 +87,8 @@ export function mergeSalesReports(reports) {
     }
     for (const row of netReport) {
       const key = nameKey(row.game);
-      rows.set(key, { ...(rows.get(key) ?? { game: row.game }), netUnits: row.netUnits, net: row.net });
+      const existing = rows.get(key) ?? { game: row.game };
+      rows.set(key, { ...existing, netUnits: row.netUnits ?? existing.netUnits ?? null, net: row.net ?? existing.net ?? null });
     }
     return { ...period, rows: [...rows.values()] };
   });

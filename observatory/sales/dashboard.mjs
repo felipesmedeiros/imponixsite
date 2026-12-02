@@ -1,4 +1,4 @@
-import { countMetric, games, mergeSalesReports, metricKeys, metrics, moneyScale, nameKey, stores, sumMetrics } from './model.mjs';
+import { countMetric, games, mergeSalesReports, metricKeys, metrics, moneyScale, nameKey, stores, summarizeReportedMetrics, sumMetrics } from './model.mjs';
 import { parseReport, reportWithMapping } from './report.mjs';
 
 const $ = id => document.getElementById(id);
@@ -26,6 +26,21 @@ function el(tag, value, className) {
   const element = document.createElement(tag);
   if (value !== undefined) element.textContent = value;
   if (className) element.className = className;
+  return element;
+}
+
+function isPartial(metric) {
+  return metric.reported > 0 && metric.reported < metric.total;
+}
+
+function renderMetric(element, key, metric) {
+  element.textContent = formatted(key, metric?.value);
+  if (metric && isPartial(metric)) {
+    const coverage = el('span', 'Partial', 'partial-amount');
+    coverage.title = `Reported in ${metric.reported} of ${metric.total} entries`;
+    coverage.setAttribute('aria-label', `Partial. ${coverage.title}.`);
+    element.append(coverage);
+  }
   return element;
 }
 
@@ -74,24 +89,27 @@ function renderTrend(sales, selectedStore) {
     trend.replaceChildren(el('p', 'No sales reports for this selection.', 'empty'));
     return;
   }
-  const values = new Map(sales.map(report => [report.month + report.store, sumMetrics(report.rows)[metric]]));
+  const values = new Map(sales.map(report => [report.month + report.store, summarizeReportedMetrics(report.rows)[metric]]));
   let largest = 1;
-  for (const value of values.values()) largest = Math.max(Math.abs(value ?? 0), largest);
+  for (const summary of values.values()) largest = Math.max(Math.abs(summary.value ?? 0), largest);
   trend.replaceChildren(...months.map(month => {
     const row = el('div', undefined, 'trend-row');
     const date = el('time', monthLabel(month));
     date.dateTime = month;
     const bars = el('div');
     for (const store of selectedStore ? [selectedStore] : storeKeys) {
-      const value = values.get(month + store) ?? null;
+      const summary = values.get(month + store);
+      const value = summary?.value ?? null;
       const bar = el('div', undefined, 'bar-row ' + store);
       const track = el('div', undefined, 'bar-track');
       track.setAttribute('aria-hidden', 'true');
       const fill = el('div', undefined, value < 0 ? 'bar-fill negative' : 'bar-fill');
       fill.style.width = (Math.abs(value ?? 0) / largest * 100).toFixed(2) + '%';
       track.append(fill);
-      const amount = el('output', formatted(metric, value));
-      amount.setAttribute('aria-label', stores[store] + ', ' + (value === null ? 'unavailable' : formatted(metric, value)));
+      const amount = renderMetric(el('output'), metric, summary);
+      const description = value === null ? 'unavailable' : formatted(metric, value);
+      const coverage = summary && isPartial(summary) ? ', partial' : '';
+      amount.setAttribute('aria-label', stores[store] + ', ' + description + coverage);
       bar.title = amount.getAttribute('aria-label');
       bar.append(track, amount);
       bars.append(bar);
@@ -118,8 +136,8 @@ function renderBreakdown(rows, title, selectedGame) {
     emptyTable(breakdown, 1 + metricKeys.length, 'No sales reports for this selection.');
     return;
   }
-  const totals = [...groups].map(([key, group]) => ({ key, title: group.title, ...sumMetrics(group.rows) }));
-  totals.sort((a, b) => (b.gross ?? -1) - (a.gross ?? -1) || a.title.localeCompare(b.title));
+  const totals = [...groups].map(([key, group]) => ({ key, title: group.title, metrics: summarizeReportedMetrics(group.rows) }));
+  totals.sort((a, b) => (b.metrics.gross.value ?? -1) - (a.metrics.gross.value ?? -1) || a.title.localeCompare(b.title));
   breakdown.replaceChildren(...totals.map(row => {
     const tr = el('tr'), label = el('th');
     label.scope = 'row';
@@ -134,7 +152,7 @@ function renderBreakdown(rows, title, selectedGame) {
       });
       label.append(button);
     }
-    tr.append(label, ...metricKeys.map(key => el('td', formatted(key, row[key]))));
+    tr.append(label, ...metricKeys.map(key => renderMetric(el('td'), key, row.metrics[key])));
     return tr;
   }));
 }
@@ -176,9 +194,9 @@ function render() {
     .map(report => ({ ...report, rows: report.rows.filter(row => !game || nameKey(row.game) === game) }))
     .filter(report => report.rows.length);
   const rows = sales.flatMap(report => report.rows.map(row => ({ ...row, store: report.store })));
-  const totals = sumMetrics(rows);
-  for (const key of metricKeys) $(key).textContent = formatted(key, totals[key]);
-  const coverage = sales.length ? 'Totals reflect synced and imported reports. A dash marks an unavailable figure.' : 'Import a monthly sales report or connect a storefront to get started.';
+  const totals = summarizeReportedMetrics(rows);
+  for (const key of metricKeys) renderMetric($(key), key, totals[key]);
+  const coverage = sales.length ? 'Partial totals include only the reports that supplied a figure. A dash means no figure is available.' : 'Import a monthly sales report or connect a storefront to get started.';
   status('notice', rows.length || !reports.length ? coverage : 'No sales reports match the selected filters.');
   renderTrend(sales, store);
   renderBreakdown(rows, game ? $('game').selectedOptions[0].textContent : '', game);

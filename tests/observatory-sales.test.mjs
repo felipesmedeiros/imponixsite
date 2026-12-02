@@ -4,7 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { parseReport, reportWithMapping } from '../observatory/sales/report.mjs';
-import { mergeSalesReports, sumMetrics } from '../observatory/sales/model.mjs';
+import { mergeSalesReports, summarizeReportedMetrics, sumMetrics } from '../observatory/sales/model.mjs';
 
 const steam = [
   'report_month,product_id,product_name,paid_units,gross_sales_usd,refunds_usd,publisher_earnings_usd',
@@ -53,6 +53,16 @@ test('TSV imports retain unknown inputs and confirmed zeroes as distinct figures
   const report = fromCsv('product_name\tpaid_units\tgross_sales_usd\trefunds_usd\tpublisher_earnings_usd\r\nNew Game\t3\t14.50\t0\t\r\n', 'steam');
   assert.deepEqual(report.rows, [{ game: 'New Game', units: 3, gross: 145000, refunds: 0, earnings: null, netUnits: null, net: null }]);
   assert.deepEqual(parseReport('report_month,payout_usd\n2026-11,911.1325\n', 'steam', month, 'payout'), { payout: 9111325 });
+});
+
+test('reported dashboard totals retain partial figures, confirmed zeroes and entirely unavailable fields', () => {
+  const rows = [{ gross: 125000, earnings: 90000, refunds: 0 }, { gross: 50000, earnings: -15000 }, { gross: 30000 }];
+  const summary = summarizeReportedMetrics(rows);
+  assert.deepEqual(summary.gross, { value: 205000, reported: 3, total: 3 });
+  assert.deepEqual(summary.earnings, { value: 75000, reported: 2, total: 3 });
+  assert.deepEqual(summary.refunds, { value: 0, reported: 1, total: 3 });
+  assert.deepEqual(summary.net, { value: null, reported: 0, total: 3 });
+  assert.equal(sumMetrics(rows).earnings, null);
 });
 
 test('the native Steam country CSV adds net figures without replacing statement totals', () => {
