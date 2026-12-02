@@ -74,6 +74,26 @@
       <h2 id="sources-title">Report coverage</h2>
       <div id="sources" class="source-grid"></div>
     </section>
+
+    <section class="panel sync-panel" aria-labelledby="sync-title">
+      <div class="panel-heading">
+        <div><h2 id="sync-title">Automatic sync</h2><p>Connected storefronts refresh daily. Imported statements remain the source for months they cover.</p></div>
+      </div>
+      <div class="source-grid">
+        <section class="source" aria-labelledby="steam-sync-title">
+          <h3 id="steam-sync-title">Steam</h3>
+          <p id="steam-sync-status">Checking connection…</p>
+          <button class="secondary" id="steam-sync-run" type="button" hidden>Queue Steam sync</button>
+        </section>
+        <section class="source" aria-labelledby="microsoft-sync-title">
+          <h3 id="microsoft-sync-title">Xbox / Microsoft Store</h3>
+          <p id="microsoft-sync-status">Checking connection…</p>
+          <button class="secondary" id="microsoft-connect" type="button" hidden>Connect Microsoft</button>
+          <button class="secondary" id="microsoft-sync-run" type="button" hidden>Queue Microsoft sync</button>
+        </section>
+      </div>
+      <p id="sync-notice" class="notice" role="status"></p>
+    </section>
   </main>
 
   <dialog id="import-dialog" aria-labelledby="import-title">

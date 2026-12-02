@@ -86,6 +86,9 @@ td { font-variant-numeric: tabular-nums; }
 .source { border-top: 1px solid var(--line); padding-top: 13px; }
 .source h3 { font-size: .9375rem; margin: 0 0 7px; }
 .source p { font-size: .875rem; margin: 0; color: var(--muted); line-height: 1.6; }
+.sync-panel { margin-top: 25px; }
+.sync-panel .source button { margin-top: 12px; }
+.sync-panel .notice { margin-bottom: 0; }
 
 dialog { padding: 0; width: min(760px, calc(100vw - 28px)); max-height: 90dvh; background: var(--page); color: var(--text); border: 1px solid #556278; border-radius: 12px; }
 dialog::backdrop { background: #080b11cf; }

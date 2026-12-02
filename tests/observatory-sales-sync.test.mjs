@@ -1,0 +1,167 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { Miniflare } from 'miniflare';
+import { strToU8, zipSync } from 'fflate';
+import { mergeSalesReports } from '../observatory/sales/model.mjs';
+import { microsoftApiReports } from '../observatory/sales/report.mjs';
+import { syncSteam } from '../observatory/sales/steam-sync.mjs';
+import { utcMonth } from '../observatory/sales/sync-provider.mjs';
+
+const financialKey = 'test-steam-key';
+const tenant = '00000000-0000-4000-8000-000000000001';
+const client = '00000000-0000-4000-8000-000000000002';
+const exportId = '00000000-0000-4000-8000-000000000003';
+const key = '9007199254740993123';
+const sale = { line_item_type: 'Package', package_sale_type: 'Steam', primary_appid: 3463400,
+  gross_units_sold: 3, net_units_sold: 2, gross_sales_usd: '29.9700', gross_returns_usd: '-9.9900', net_sales_usd: '19.3200' };
+
+test('Steam resumes a bounded batch with exact cursors and replaces corrected days', async () => {
+  const month = '2026-12';
+  const days = Array.from({ length: 7 }, (_, i) => month + '-0' + (i + 1));
+  let correction = false;
+  const fetcher = async (url, init) => {
+    assert.equal(init.headers['x-webapi-key'], financialKey);
+    assert.equal(url.searchParams.get('key'), null);
+    const change = url.pathname.includes('GetChangedDates');
+    if (change) {
+      assert.equal(url.searchParams.get('highwatermark'), correction ? key : '0');
+      return Response.json({ response: { dates: correction ? [days[2]] : days, result_highwatermark: correction ? '9007199254740993124' : key } });
+    }
+    const next = url.searchParams.get('highwatermark_id');
+    assert.ok(['0', key].includes(next));
+    const results = next === '0' && !correction ? [sale] : [];
+    return Response.json({ response: { max_id: results.length ? key : next, results } });
+  };
+  const now = Date.parse('2026-12-08T12:00:00Z');
+  const first = await syncSteam({}, financialKey, now, fetcher);
+  assert.equal(first.state, 'running');
+  assert.equal(first.reports, undefined);
+  assert.equal(first.payload.pending.dates.length, 1);
+  const checkpoint = structuredClone(first.payload);
+  const finished = await syncSteam(first.payload, financialKey, now + 300_000, fetcher);
+  assert.deepEqual(first.payload, checkpoint, 'A retry must start from the stored pending dates and pages.');
+  assert.equal(finished.payload.cursor, key);
+  assert.equal(finished.reports[month][0].units, 21);
+  assert.equal(finished.reports[month][0].net, 7 * 193200);
+  correction = true;
+  const corrected = await syncSteam(finished.payload, financialKey, now + 86_400_000, fetcher);
+  assert.equal(corrected.reports[month][0].units, 18);
+  assert.equal(corrected.reports[month][0].earnings, null);
+});
+
+test('the Microsoft earnings API limits reports to game products and preserves missing transaction data', () => {
+  const header = 'earningId,earningAmountUSD,productId,productName,transactionDate';
+  const report = header + '\nsale-one,1.25,9NPNG9SC6W4W,Game Store Chronicle,2026-12-01\nother,200,Azure,Azure app,2026-12-01';
+  const rows = microsoftApiReports(report, ['2026-12'])['2026-12'];
+  assert.deepEqual(rows, [{ game: 'Game Store Chronicle', units: null, gross: null, refunds: null, earnings: 12500, netUnits: null, net: null }]);
+  assert.deepEqual(microsoftApiReports(header, ['2026-12']), {});
+});
+
+test('the built Worker protects sync, completes both cron flows and preserves statement data', async () => {
+  const build = resolve(import.meta.dirname, '..', 'dist/server');
+  const config = JSON.parse(await readFile(resolve(build, 'wrangler.json'), 'utf8'));
+  const modules = (await readdir(build, { recursive: true })).filter(path => path.endsWith('.js'))
+    .sort((a, b) => a === 'index.js' ? -1 : b === 'index.js' ? 1 : a.localeCompare(b));
+  assert.deepEqual(config.triggers.crons, ['*/5 * * * *']);
+  const month = utcMonth(Date.now(), -1);
+  let tokenCalls = 0, exportCalls = 0, steamCalls = 0;
+  const runtime = new Miniflare({
+    modules: modules.map(path => ({ type: 'ESModule', path: resolve(build, path) })),
+    compatibilityDate: config.compatibility_date, compatibilityFlags: config.compatibility_flags,
+    unsafeTriggerHandlers: true, d1Databases: { OBSERVATORY_DB: 'sales-sync-regression' }, d1Persist: false,
+    bindings: {
+      OBSERVATORY_LOCAL_DEV: '1', STEAM_FINANCIAL_API_KEY: financialKey, MS_EARNINGS_TENANT_ID: tenant,
+      MS_EARNINGS_CLIENT_ID: client, MS_EARNINGS_CLIENT_SECRET: 'test-entra-secret',
+    },
+    async outboundService(request) {
+      const url = new URL(request.url);
+      if (url.hostname === 'partner.steam-api.com') {
+        steamCalls++;
+        assert.equal(request.headers.get('x-webapi-key'), financialKey);
+        if (url.pathname.includes('GetChangedDates')) {
+          return Response.json({ response: { dates: [month + '-15'], result_highwatermark: key } });
+        }
+        const next = url.searchParams.get('highwatermark_id');
+        return Response.json({ response: { max_id: key, results: next === '0' ? [sale] : [] } });
+      }
+      if (url.hostname === 'login.microsoftonline.com') {
+        tokenCalls++;
+        const form = new URLSearchParams(await request.text());
+        assert.equal(form.get('grant_type'), tokenCalls === 1 ? 'authorization_code' : 'refresh_token');
+        assert.equal(form.get('client_secret'), 'test-entra-secret');
+        assert.equal(form.get('client_id'), client);
+        if (tokenCalls === 1) assert.match(form.get('code_verifier'), /^[A-Za-z0-9_-]{43}$/);
+        else assert.equal(form.get('refresh_token'), 'test-refresh-' + (tokenCalls - 1));
+        return Response.json({ access_token: 'test-access', refresh_token: 'test-refresh-' + tokenCalls });
+      }
+      if (url.hostname === 'api.partner.microsoft.com') {
+        exportCalls++;
+        assert.equal(request.headers.get('Authorization'), 'Bearer test-access');
+        if (request.method === 'POST') {
+          assert.match(url.searchParams.get('$filter'), /^earningForDate ge \d{4}-\d{2}-01 and earningForDate le \d{4}-\d{2}-\d{2}$/);
+          return Response.json({ value: [{ requestId: exportId, status: 'Queued' }] }, { status: 202 });
+        }
+        assert.ok(url.pathname.endsWith('/' + exportId));
+        return Response.json({ value: [{ requestId: exportId, status: 'Completed', blobLocation: 'https://reports.blob.core.windows.net/store/earnings.zip?sig=fixture' }] });
+      }
+      assert.equal(url.hostname, 'reports.blob.core.windows.net');
+      assert.equal(request.headers.has('Authorization'), false);
+      const csv = [
+        'earningId,earningAmountUSD,productId,productName,productType,transactionDate,transactionId,transactionType,transactionAmountUSD,quantity',
+        'earn-1,14.25,9NPNG9SC6W4W,Game Store Chronicle,Game,' + month + '-15,purchase-1,Purchase,20.00,2',
+      ].join('\n');
+      return new Response(zipSync({ 'store.csv': strToU8(csv) }));
+    },
+  });
+  const base = 'http://localhost';
+  const api = '/observatory/sales/api/';
+  const get = path => runtime.dispatchFetch(base + api + path);
+  const post = (path, body) => runtime.dispatchFetch(base + api + path, {
+    method: 'POST', headers: { Origin: base, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const cron = () => runtime.dispatchFetch(base + '/cdn-cgi/handler/scheduled');
+  try {
+    assert.equal((await runtime.dispatchFetch('https://imponix.com' + api + 'sync')).status, 401);
+    assert.equal((await runtime.dispatchFetch(base + api + 'connect-microsoft', { method: 'POST', headers: { Origin: 'https://other.example' } })).status, 403);
+    const manual = { kind: 'sales', store: 'steam', month, revision: 0,
+      rows: [{ game: 'Game Store Chronicle', units: 9, gross: 990000, refunds: 0, earnings: 630000 }] };
+    assert.equal((await post('reports', manual)).status, 201);
+    assert.equal((await post('reports', { ...manual, kind: 'steam-api' })).status, 400);
+    const connection = await post('connect-microsoft', {});
+    assert.equal(connection.status, 200);
+    const cookie = connection.headers.get('Set-Cookie').split(';')[0];
+    const authorize = new URL((await connection.json()).url);
+    assert.equal(authorize.searchParams.get('redirect_uri'), 'https://imponix.com' + api + 'microsoft-callback');
+    assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256');
+    const callback = state => runtime.dispatchFetch(base + api + 'microsoft-callback?code=fixture&state=' + state, {
+      headers: { Cookie: cookie }, redirect: 'manual',
+    });
+    assert.match((await callback('wrong')).headers.get('Location'), /microsoft=failed/);
+    assert.equal(tokenCalls, 0);
+    assert.match((await callback(authorize.searchParams.get('state'))).headers.get('Location'), /microsoft=connected/);
+    assert.equal((await (await get('sync')).json()).microsoft.state, 'queued');
+    assert.equal((await cron()).status, 200);
+    const started = await (await get('sync')).json();
+    assert.equal(started.steam.state, 'ready');
+    assert.equal(started.microsoft.state, 'running');
+    assert.equal((await post('sync', { store: 'microsoft' })).status, 202);
+    assert.equal((await cron()).status, 200);
+    const finished = await (await get('sync')).json();
+    assert.equal(finished.microsoft.state, 'ready');
+    const { reports } = await (await get('reports')).json();
+    assert.equal(reports.length, 3);
+    const merged = mergeSalesReports(reports);
+    const steam = merged.find(item => item.store === 'steam').rows[0];
+    assert.deepEqual(steam, { ...manual.rows[0], netUnits: 2, net: 193200 });
+    assert.equal(merged.find(item => item.store === 'microsoft').rows[0].earnings, 142500);
+    assert.equal(tokenCalls, 3);
+    assert.equal(steamCalls, 3);
+    assert.equal(exportCalls, 2);
+    const database = await runtime.getD1Database('OBSERVATORY_DB');
+    const { credential } = await database.prepare("SELECT credential FROM sales_sync_state WHERE store='microsoft'").first();
+    assert.ok(credential && !credential.includes('test-refresh'));
+    assert.doesNotMatch(JSON.stringify(finished), /test-entra|test-access|test-refresh|fixture/);
+  } finally { await runtime.dispose(); }
+});

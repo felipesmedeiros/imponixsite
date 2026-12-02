@@ -19,6 +19,7 @@ const localBindingConfig = {
   account_id: observatoryCloudflare.accountId,
   main: "./worker/index.ts",
   compatibility_flags: ["nodejs_compat"],
+  triggers: { crons: ["*/5 * * * *"] },
   // Public pages are served by the VPS; these existing services stay at the edge.
   routes: [
     { pattern: "imponix.com/observatory*", zone_name: "imponix.com" },

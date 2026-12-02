@@ -2,6 +2,7 @@
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
 import { handleObservatory } from "../observatory/handler.mjs";
+import { runSalesSync } from "../observatory/sales/sync.mjs";
 
 interface AnalyticsEngineDatasetBinding {
   writeDataPoint(dataPoint: {
@@ -14,6 +15,10 @@ interface AnalyticsEngineDatasetBinding {
 interface Env {
   OBSERVATORY_DB?: D1Database;
   OBSERVATORY_LOCAL_DEV?: string;
+  STEAM_FINANCIAL_API_KEY?: string;
+  MS_EARNINGS_TENANT_ID?: string;
+  MS_EARNINGS_CLIENT_ID?: string;
+  MS_EARNINGS_CLIENT_SECRET?: string;
   ANALYTICS_ENGINE?: AnalyticsEngineDatasetBinding;
   ASSETS: Fetcher;
   DB: D1Database;
@@ -113,6 +118,10 @@ async function recordAnalyticsEvent(request: Request, env: Env, url: URL) {
 // const imageConfig: ImageConfig = { dangerouslyAllowSVG: true };
 
 const worker = {
+  scheduled(_controller: unknown, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(runSalesSync(env));
+  },
+
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 

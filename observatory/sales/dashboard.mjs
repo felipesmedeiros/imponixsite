@@ -177,7 +177,7 @@ function render() {
   const rows = sales.flatMap(report => report.rows.map(row => ({ ...row, store: report.store })));
   const totals = sumMetrics(rows);
   for (const key of metricKeys) $(key).textContent = formatted(key, totals[key]);
-  const coverage = sales.length ? 'Totals reflect imported reports. A dash marks an unavailable figure.' : 'Import a monthly sales report to get started.';
+  const coverage = sales.length ? 'Totals reflect synced and imported reports. A dash marks an unavailable figure.' : 'Import a monthly sales report or connect a storefront to get started.';
   status('notice', rows.length || !reports.length ? coverage : 'No sales reports match the selected filters.');
   renderTrend(sales, store);
   renderBreakdown(rows, game ? $('game').selectedOptions[0].textContent : '', game);
@@ -185,8 +185,8 @@ function render() {
   renderSources(month);
 }
 
-async function request(init) {
-  const response = await fetch(api, init);
+async function request(init, path = api) {
+  const response = await fetch(path, init);
   if (!response.headers.get('Content-Type')?.includes('application/json')) {
     throw new Error('Your session may have expired. Reload to sign in again.');
   }
@@ -205,6 +205,76 @@ async function load() {
   populateFilters();
   render();
   $('import-open').disabled = false;
+}
+
+const syncApi = '/observatory/sales/api/sync';
+const syncMessages = {
+  queued: 'Sync queued. Scheduled checks run every five minutes.',
+  running: 'Sync is in progress.',
+  ready: 'Automatic sync is active.',
+  empty: 'Connected. No game earnings appeared in the latest Microsoft export.',
+  permission: 'The storefront denied access. Check its reporting permissions.',
+  format: 'The storefront returned an unsupported report.',
+  'too-large': 'The export exceeded the sync size limit.',
+  'export-expired': 'The export expired. Sync will request a new one.',
+  provider: 'The storefront could not be reached or returned an error.',
+};
+let syncTimer;
+const pending = state => ['queued', 'running', 'export-expired'].includes(state);
+
+async function loadSync() {
+  clearTimeout(syncTimer);
+  try {
+    const connections = await request(undefined, syncApi);
+    for (const [store, { state, lastSuccess }] of Object.entries(connections)) {
+      let message = syncMessages[state];
+      if (state === 'not-configured') message = store === 'steam'
+        ? 'Add the Steam Financial API secret in Cloudflare to connect.'
+        : 'Add the Microsoft Entra application settings in Cloudflare to connect.';
+      if (state === 'authorization') message = 'Sign in to Microsoft with a Partner Center Financial contributor account.';
+      if (lastSuccess) message += ' Last successful check ' + dateFormat.format(new Date(lastSuccess)) + '.';
+      $(store + '-sync-status').textContent = message;
+      $(store + '-sync-run').hidden = ['authorization', 'not-configured'].includes(state);
+      $(store + '-sync-run').disabled = pending(state);
+    }
+    $('microsoft-connect').hidden = !['authorization', 'permission'].includes(connections.microsoft.state);
+    if (Object.values(connections).some(connection => pending(connection.state))) {
+      syncTimer = setTimeout(checkSync, 30_000);
+      return true;
+    }
+    return false;
+  } catch (error) {
+    status('sync-notice', error.message, true);
+    return false;
+  }
+}
+
+async function checkSync() {
+  if (!(await loadSync())) await load().catch(error => status('notice', error.message, true));
+}
+
+async function queueSync(store) {
+  const button = $(store + '-sync-run');
+  button.disabled = true;
+  status('sync-notice');
+  try {
+    await request({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ store }) }, syncApi);
+    await loadSync();
+  } catch (error) {
+    status('sync-notice', error.message, true);
+    button.disabled = false;
+  }
+}
+
+async function connectMicrosoft() {
+  $('microsoft-connect').disabled = true;
+  try {
+    const connection = await request({ method: 'POST' }, '/observatory/sales/api/connect-microsoft');
+    window.location.assign(connection.url);
+  } catch (error) {
+    status('sync-notice', error.message, true);
+    $('microsoft-connect').disabled = false;
+  }
 }
 
 function resetReview() {
@@ -346,4 +416,15 @@ dialog.addEventListener('close', resetReview);
 $('import-form').addEventListener('change', () => { resetReview(); updateImportHelp(); });
 $('import-form').addEventListener('submit', review);
 $('import-save').addEventListener('click', save);
+for (const store of storeKeys) $(store + '-sync-run').addEventListener('click', () => queueSync(store));
+$('microsoft-connect').addEventListener('click', connectMicrosoft);
+const returned = new URLSearchParams(window.location.search).get('microsoft');
+if (returned) {
+  status('sync-notice', returned === 'connected'
+    ? 'Microsoft authorization saved. The first report is queued.'
+    : 'Microsoft authorization did not finish. Try connecting again.', returned !== 'connected');
+  window.history.replaceState(null, '', window.location.pathname + '#sync-title');
+  $('sync-title').scrollIntoView();
+}
 load().catch(error => status('notice', error.message, true));
+loadSync();

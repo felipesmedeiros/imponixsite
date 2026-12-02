@@ -54,25 +54,33 @@ export function mergeSalesReports(reports) {
   for (const report of reports) {
     if (report.kind === 'payout') continue;
     const periodKey = report.month + '/' + report.store;
-    if (!periods.has(periodKey)) periods.set(periodKey, { store: report.store, month: report.month, games: new Map() });
-    const period = periods.get(periodKey);
-    const supplemental = report.kind === 'steam-net';
-    for (const row of report.rows) {
-      const key = nameKey(row.game);
-      const combined = period.games.get(key) ?? { game: row.game };
-      const columns = supplemental ? ['netUnits', 'net'] : ['units', 'gross', 'refunds', 'earnings'];
-      for (const column of columns) combined[column] = row[column] ?? null;
-      period.games.set(key, combined);
-    }
+    if (!periods.has(periodKey)) periods.set(periodKey, { store: report.store, month: report.month, sources: {} });
+    periods.get(periodKey).sources[report.kind] = report.rows;
   }
-  return [...periods.values()].map(({ games, ...period }) => ({ ...period, rows: [...games.values()] }));
+  return [...periods.values()].map(({ sources, ...period }) => {
+    const automatic = sources[period.store + '-api'] ?? [];
+    const netReport = sources['steam-net'] ?? [];
+    const rows = new Map((sources.sales ?? automatic).map(row => [nameKey(row.game), { ...row }]));
+    if (sources.sales && period.store === 'steam') {
+      for (const row of automatic) {
+        const manual = rows.get(nameKey(row.game));
+        if (manual) Object.assign(manual, { netUnits: row.netUnits, net: row.net });
+      }
+    }
+    for (const row of netReport) {
+      const key = nameKey(row.game);
+      rows.set(key, { ...(rows.get(key) ?? { game: row.game }), netUnits: row.netUnits, net: row.net });
+    }
+    return { ...period, rows: [...rows.values()] };
+  });
 }
 
 const validNumber = (value, limit) => Number.isSafeInteger(value) && Math.abs(value) <= limit;
 
-export function validateReport(value) {
+export function validateReport(value, { automatic = false } = {}) {
   const { kind, store, month, revision } = value ?? {};
-  if (!['sales', 'payout', 'steam-net'].includes(kind) || !Object.hasOwn(stores, store) || !isMonth(month)
+  const apiReport = automatic && kind === store + '-api';
+  if ((!['sales', 'payout', 'steam-net'].includes(kind) && !apiReport) || !Object.hasOwn(stores, store) || !isMonth(month)
     || (kind === 'steam-net' && store !== 'steam')) {
     throw new Error('Choose a storefront, report type and month.');
   }
@@ -93,7 +101,7 @@ export function validateReport(value) {
     seen.add(key);
     const metrics = Object.fromEntries(metricKeys.map(metric => {
       const number = row[metric] ?? null;
-      const signed = ['earnings', 'netUnits', 'net'].includes(metric);
+      const signed = ['earnings', 'netUnits', 'net'].includes(metric) || (apiReport && metric === 'refunds');
       if (number !== null && (!validNumber(number, countMetric(metric) ? 1e9 : 1e12) || (!signed && number < 0))) {
         throw new Error('Check the amounts or units for ' + game + '.');
       }

@@ -106,3 +106,34 @@ report, earning IDs or transaction IDs.
 - Payouts use the separate template. Enter the total paid to the studio in USD
   for that storefront and payment month. Payouts and reported earnings are
   independent figures.
+
+### Connect automatic sales sync
+
+Set the following as encrypted secrets under **Workers & Pages →
+imponix-game-studio-site → Settings → Variables and Secrets**. Save the values
+directly in Cloudflare.
+
+| Secret | Value |
+| --- | --- |
+| `STEAM_FINANCIAL_API_KEY` | Key from an Imponix Steamworks [Financial API Group](https://partner.steamgames.com/doc/webapi/IPartnerFinancialsService). |
+| `MS_EARNINGS_TENANT_ID` | Directory (tenant) ID of the organization enrolled in Partner Center. |
+| `MS_EARNINGS_CLIENT_ID` | Application (client) ID of a single-tenant Microsoft Entra Web app. |
+| `MS_EARNINGS_CLIENT_SECRET` | Client secret value for that app. |
+
+Register the Microsoft Web redirect URI
+`https://imponix.com/observatory/sales/api/microsoft-callback`. Follow
+[Microsoft's Earnings API registration steps](https://learn.microsoft.com/en-us/partner-center/developer/earnings-payments)
+to add Microsoft Dev Center delegated `user_impersonation` and obtain tenant
+consent as required. Once the app settings are present, open **Sales →
+Automatic sync → Connect Microsoft** and sign in with a Partner Center
+**Financial contributor** account. Reconnect after changing the client secret.
+
+Cloudflare checks for due work every five minutes. After a successful run each
+store refreshes approximately daily. Steam initially fetches the current
+Pacific calendar month and the preceding two, then applies Steam's updated
+dates as they arrive. Microsoft requests an Earnings export, checks it as it
+processes, and saves rows for the current and previous transaction months.
+Automatic reports are stored separately from uploaded statements. Steam's
+API provides storefront sales and returns. Publisher earnings from Steam
+and cash payouts use statement imports. Microsoft fields appear when the
+authorized export supplies them.

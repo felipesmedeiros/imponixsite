@@ -40,12 +40,12 @@ function csvRows(input) {
   return rows.filter(row => row.some(Boolean));
 }
 
-function columnsFrom(input) {
+function columnsFrom(input, { allowEmpty = false } = {}) {
   const [row = [], ...data] = csvRows(input);
   const columns = row.map(normalize);
   const meaningful = columns.filter(Boolean);
   if (new Set(meaningful).size !== meaningful.length) throw new Error('The file contains repeated column names.');
-  if (!data.length) throw new Error('The file contains no report rows.');
+  if (!allowEmpty && !data.length) throw new Error('The file contains no report rows.');
   const find = (...names) => names.map(normalize).find(name => columns.includes(name));
   return {
     find,
@@ -129,10 +129,12 @@ function monthlyProducts(columns, store, month) {
   });
 }
 
-function microsoftProducts(columns, month) {
+const transactionColumns = ['productId', 'productName', 'productType', 'transactionDate',
+  'transactionId', 'transactionType', 'transactionAmountUSD', 'quantity'];
+
+function microsoftProducts(columns, month, { earningsOnly = false } = {}) {
   const { find, data } = columns;
-  const required = ['earningId', 'earningAmountUSD', 'productId', 'productName', 'productType', 'transactionDate',
-    'transactionId', 'transactionType', 'transactionAmountUSD', 'quantity'];
+  const required = earningsOnly ? ['earningId', 'earningAmountUSD'] : ['earningId', 'earningAmountUSD', ...transactionColumns];
   if (required.some(column => !find(column))) throw new Error('This file is missing fields from Microsoft Earnings → Store.');
   const earnings = new Map(), transactions = new Map();
   const rows = [];
@@ -145,9 +147,9 @@ function microsoftProducts(columns, month) {
     if (dateMonth(date) !== month) continue;
     const earningsAmount = number(row.earningamountusd, 'earningAmountUSD');
     if (earningsAmount === null) throw new Error('An earningAmountUSD is missing.');
-    const txAmount = number(row.transactionamountusd, 'transactionAmountUSD');
+    const txAmount = earningsOnly ? null : number(row.transactionamountusd, 'transactionAmountUSD');
     const transaction = normalize(row.transactiontype || '');
-    const isGame = normalize(row.producttype) === 'game';
+    const isGame = normalize(row.producttype || '') === 'game';
     const isSubscription = /game\s*pass/i.test(row.programname || '');
     const earningMatch = JSON.stringify([id, name, earningsAmount, row.transactionid, transaction, txAmount, row.quantity, isGame, isSubscription]);
     if (earnings.has(row.earningid)) {
@@ -155,6 +157,10 @@ function microsoftProducts(columns, month) {
       continue;
     }
     earnings.set(row.earningid, earningMatch);
+    if (earningsOnly) {
+      rows.push(product('microsoft', id, name, { earnings: earningsAmount }));
+      continue;
+    }
     const amounts = { units: 0, gross: 0, refunds: 0, earnings: earningsAmount };
     if (!isSubscription && ['purchase', 'refund', 'chargeback'].includes(transaction)) {
       if (!row.transactionid || txAmount === null) throw new Error('A purchase or refund is missing its transaction ID or USD amount.');
@@ -177,6 +183,33 @@ function microsoftProducts(columns, month) {
     rows.push(product('microsoft', id, name, amounts));
   }
   return rows;
+}
+
+export function microsoftApiReports(text, months) {
+  const columns = columnsFrom(text, { allowEmpty: true });
+  if (!columns.find('earningId') || !columns.find('earningAmountUSD')
+    || !columns.find('transactionDate', 'earningDate')
+    || !columns.find('productId', 'productName', 'parentProductId', 'parentProductName')) {
+    throw new Error('Unrecognized Microsoft earnings export.');
+  }
+  const data = columns.data.filter(row => {
+    const id = row.parentproductid || row.productid;
+    const name = row.parentproductname || row.productname || '';
+    if (matchingGame('microsoft', id, name)) return true;
+    const program = normalize((row.programname || '') + (row.workload || ''));
+    return Boolean(name) && /microsoftstore|windowsstore|xbox|gamepass/.test(program)
+      && ['game', 'addon'].includes(normalize(row.producttype || ''));
+  });
+  const reports = {};
+  for (const month of months) {
+    const rows = data.filter(row => dateMonth(row.transactiondate || row.earningdate || '') === month);
+    if (!rows.length) continue;
+    const detailed = transactionColumns.every(column => columns.find(column)) && rows.every(row =>
+      !row.transactionamountusd || ['purchase', 'refund', 'chargeback', 'reversal', 'adjustment'].includes(normalize(row.transactiontype || ''))
+      || /game\s*pass/i.test(row.programname || ''));
+    reports[month] = groupByGame(microsoftProducts({ ...columns, data: rows }, month, { earningsOnly: !detailed }));
+  }
+  return reports;
 }
 
 export function parseReport(text, store, month, kind) {

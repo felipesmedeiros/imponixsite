@@ -2,7 +2,7 @@ import { validateReport } from './model.mjs';
 
 // One authoritative snapshot per storefront and period. This table is
 // independent of player histories and is created on the first valid save.
-const createTable = `CREATE TABLE IF NOT EXISTS sales_monthly_reports (
+export const createSalesTable = `CREATE TABLE IF NOT EXISTS sales_monthly_reports (
   kind TEXT NOT NULL,
   store TEXT NOT NULL,
   month TEXT NOT NULL,
@@ -40,7 +40,7 @@ export async function handleSalesReports(request, db, json, readJson) {
     try { current = await existing(); }
     catch (error) {
       if (!isMissingTable(error)) throw error;
-      await db.prepare(createTable).run();
+      await db.prepare(createSalesTable).run();
     }
     if (current?.body === body) return json({ report: unpack(current), unchanged: true });
     if ((current?.revision ?? 0) !== revision) return json({ error: 'This report changed. Reload and review it before replacing it.' }, 409);
