@@ -37,11 +37,14 @@
       <div class="metric"><h2>Gross sales</h2><output id="gross">—</output></div>
       <div class="metric"><h2>Refunds &amp; chargebacks</h2><output id="refunds">—</output></div>
       <div class="metric emphasized"><h2>Publisher earnings</h2><output id="earnings">—</output></div>
+      <div class="metric"><h2>Net copies</h2><output id="netUnits">—</output></div>
+      <div class="metric"><h2>Net storefront sales</h2><output id="net">—</output></div>
     </section>
 
     <section class="panel" aria-labelledby="trend-title">
       <div class="panel-heading">
-        <div><h2 id="trend-title">Gross sales by month</h2><p>Reported sales before refunds, in USD.</p></div>
+        <div><h2 id="trend-title">Sales by month</h2><p id="trend-description">Reported sales before refunds, in USD.</p></div>
+        <label>Sales measure<select id="trend-metric"><option value="gross">Gross sales</option><option value="net">Net storefront sales</option></select></label>
         <ul class="legend" aria-label="Storefront legend"><li class="steam">Steam</li><li class="microsoft">Xbox / Microsoft Store</li></ul>
       </div>
       <div id="trend"><p class="empty">Import a sales report to see the monthly trend.</p></div>
@@ -54,8 +57,8 @@
         </div>
         <div class="table-scroll">
           <table aria-label="Sales breakdown">
-            <thead><tr><th id="breakdown-label" scope="col">Game</th><th scope="col">Paid copies</th><th scope="col">Gross sales</th><th scope="col">Refunds</th><th scope="col">Earnings</th></tr></thead>
-            <tbody id="breakdown"><tr><td class="empty" colspan="5">No sales reports imported.</td></tr></tbody>
+            <thead><tr><th id="breakdown-label" scope="col">Game</th><th scope="col">Paid copies</th><th scope="col">Gross sales</th><th scope="col">Refunds</th><th scope="col">Earnings</th><th scope="col">Net copies</th><th scope="col">Net sales</th></tr></thead>
+            <tbody id="breakdown"><tr><td class="empty" colspan="7">No sales reports imported.</td></tr></tbody>
           </table>
         </div>
       </section>

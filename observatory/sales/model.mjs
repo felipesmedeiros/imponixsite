@@ -13,9 +13,12 @@ export const metrics = {
   gross: 'Gross sales',
   refunds: 'Refunds & chargebacks',
   earnings: 'Publisher earnings',
+  netUnits: 'Net copies',
+  net: 'Net storefront sales',
 };
 
 export const metricKeys = Object.keys(metrics);
+export const countMetric = key => key === 'units' || key === 'netUnits';
 export const moneyScale = 10_000;
 export const nameKey = value => value.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\s]+/gu, '');
 export const isMonth = value => typeof value === 'string' && /^(?:20\d{2})-(?:0[1-9]|1[0-2])$/.test(value);
@@ -28,7 +31,7 @@ export function matchingGame(store, productId, productName) {
 
 export function sumMetrics(rows) {
   return Object.fromEntries(metricKeys.map(key => {
-    const values = rows.map(row => row[key]);
+    const values = rows.map(row => row[key] ?? null);
     return [key, values.length && values.every(value => value !== null)
       ? values.reduce((sum, value) => sum + value, 0) : null];
   }));
@@ -46,11 +49,31 @@ export function groupByGame(products, gameFor = product => product.game) {
   return [...groups.values()].map(({ game, products }) => ({ game, ...sumMetrics(products) }));
 }
 
+export function mergeSalesReports(reports) {
+  const periods = new Map();
+  for (const report of reports) {
+    if (report.kind === 'payout') continue;
+    const periodKey = report.month + '/' + report.store;
+    if (!periods.has(periodKey)) periods.set(periodKey, { store: report.store, month: report.month, games: new Map() });
+    const period = periods.get(periodKey);
+    const supplemental = report.kind === 'steam-net';
+    for (const row of report.rows) {
+      const key = nameKey(row.game);
+      const combined = period.games.get(key) ?? { game: row.game };
+      const columns = supplemental ? ['netUnits', 'net'] : ['units', 'gross', 'refunds', 'earnings'];
+      for (const column of columns) combined[column] = row[column] ?? null;
+      period.games.set(key, combined);
+    }
+  }
+  return [...periods.values()].map(({ games, ...period }) => ({ ...period, rows: [...games.values()] }));
+}
+
 const validNumber = (value, limit) => Number.isSafeInteger(value) && Math.abs(value) <= limit;
 
 export function validateReport(value) {
   const { kind, store, month, revision } = value ?? {};
-  if (!['sales', 'payout'].includes(kind) || !Object.hasOwn(stores, store) || !isMonth(month)) {
+  if (!['sales', 'payout', 'steam-net'].includes(kind) || !Object.hasOwn(stores, store) || !isMonth(month)
+    || (kind === 'steam-net' && store !== 'steam')) {
     throw new Error('Choose a storefront, report type and month.');
   }
   if (!Number.isSafeInteger(revision) || revision < 0) throw new Error('Reload before saving this report.');
@@ -69,9 +92,17 @@ export function validateReport(value) {
     if (seen.has(key)) throw new Error(`Merge duplicate rows for ${game}.`);
     seen.add(key);
     const metrics = Object.fromEntries(metricKeys.map(metric => {
-      const number = row[metric];
-      if (number !== null && (!validNumber(number, metric === 'units' ? 1e9 : 1e12)
-        || (metric !== 'earnings' && number < 0))) throw new Error(`Check the amounts or units for ${game}.`);
+      const number = row[metric] ?? null;
+      const signed = ['earnings', 'netUnits', 'net'].includes(metric);
+      if (number !== null && (!validNumber(number, countMetric(metric) ? 1e9 : 1e12) || (!signed && number < 0))) {
+        throw new Error('Check the amounts or units for ' + game + '.');
+      }
+      if (kind === 'steam-net' && !['netUnits', 'net'].includes(metric) && number !== null) {
+        throw new Error('A Steam Sales by Country report contains net figures only.');
+      }
+      if (kind === 'sales' && ['netUnits', 'net'].includes(metric) && number !== null) {
+        throw new Error('Import net figures with the source country report.');
+      }
       return [metric, number];
     }));
     if (Object.values(metrics).every(number => number === null)) throw new Error(`Enter a sales figure for ${game}.`);

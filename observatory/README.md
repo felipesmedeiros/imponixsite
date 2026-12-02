@@ -88,8 +88,10 @@ Sales reports are stored in a separate table in the Observatory D1 binding.
 The first valid import creates the table. The Worker never stores the raw
 report, earning IDs or transaction IDs.
 
-- Import one complete calendar month per storefront. Steam uses the downloadable
-  sales template with figures from Steamworks. Microsoft accepts the documented
+- Import one complete calendar month per storefront. Steam accepts the
+  Steam Sales by Country CSV for net units and net storefront sales. Use the
+  downloadable sales template for figures from the All platforms statement.
+  The two imports supplement each other. Microsoft accepts the documented
   [Earnings → Store CSV](https://learn.microsoft.com/en-us/partner-center/earnings/earnings-store)
   or the same template. A Microsoft export can cover several months. The
   import uses transactions for the selected month. Rows with only an

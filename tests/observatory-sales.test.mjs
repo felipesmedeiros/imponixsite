@@ -4,7 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { parseReport, reportWithMapping } from '../observatory/sales/report.mjs';
-import { sumMetrics } from '../observatory/sales/model.mjs';
+import { mergeSalesReports, sumMetrics } from '../observatory/sales/model.mjs';
 
 const steam = [
   'report_month,product_id,product_name,paid_units,gross_sales_usd,refunds_usd,publisher_earnings_usd',
@@ -23,6 +23,17 @@ const microsoft = [
 ].join('\n');
 
 const month = '2026-11';
+const countryCsv = [
+  'sep=,',
+  'Steam Sales by Country for 2026-11-01 to 2026-11-30',
+  '',
+  'Country,Sku,Platform,Net Units Sold,Net Steam Sales (USD)',
+  'Canada,Game Store Chronicle (1223598),Windows,10,200.5998',
+  'Canada,Game Store Chronicle (1223598),Linux,1,7.8002',
+  'Canada,Veil of Shadows (937505),Windows,-1,-0.25',
+].join('\r\n');
+const countryReport = () => reportWithMapping({ store: 'steam', month, revision: 0, ...parseReport(countryCsv, 'steam', month, 'sales') });
+
 function fromCsv(contents, store) {
   return reportWithMapping({ kind: 'sales', store, month, revision: 0, ...parseReport(contents, store, month, 'sales') });
 }
@@ -30,9 +41,9 @@ function fromCsv(contents, store) {
 test('monthly imports match games across storefronts and count distinct Microsoft purchases', () => {
   const valve = fromCsv(steam, 'steam');
   const ms = fromCsv(microsoft, 'microsoft');
-  assert.deepEqual(valve.rows[0], { game: 'Game Store Chronicle', units: 12, gross: 10062500, refunds: 152500, earnings: 6495400 });
-  assert.deepEqual(ms.rows, [{ game: 'Game Store Chronicle', units: 2, gross: 250000, refunds: 100000, earnings: 285000 }]);
-  assert.deepEqual(sumMetrics([...valve.rows, ...ms.rows]), { units: 14, gross: 10312500, refunds: 252500, earnings: 6780400 });
+  assert.deepEqual(valve.rows[0], { game: 'Game Store Chronicle', units: 12, gross: 10062500, refunds: 152500, earnings: 6495400, netUnits: null, net: null });
+  assert.deepEqual(ms.rows, [{ game: 'Game Store Chronicle', units: 2, gross: 250000, refunds: 100000, earnings: 285000, netUnits: null, net: null }]);
+  assert.deepEqual(sumMetrics([...valve.rows, ...ms.rows]), { units: 14, gross: 10312500, refunds: 252500, earnings: 6780400, netUnits: null, net: null });
   assert.throws(() => parseReport(steam, 'steam', '2026-10', 'sales'), /outside 2026-10/);
   assert.throws(() => fromCsv(steam.replace('649.54', '649.54949'), 'steam'), /invalid number/i);
   assert.throws(() => fromCsv(microsoft.replace('T1,Purchase,20,2,Store', 'T1,Purchase,30,2,Store'), 'microsoft'), /conflicting amounts/);
@@ -40,8 +51,18 @@ test('monthly imports match games across storefronts and count distinct Microsof
 
 test('TSV imports retain unknown inputs and confirmed zeroes as distinct figures', () => {
   const report = fromCsv('product_name\tpaid_units\tgross_sales_usd\trefunds_usd\tpublisher_earnings_usd\r\nNew Game\t3\t14.50\t0\t\r\n', 'steam');
-  assert.deepEqual(report.rows, [{ game: 'New Game', units: 3, gross: 145000, refunds: 0, earnings: null }]);
+  assert.deepEqual(report.rows, [{ game: 'New Game', units: 3, gross: 145000, refunds: 0, earnings: null, netUnits: null, net: null }]);
   assert.deepEqual(parseReport('report_month,payout_usd\n2026-11,911.1325\n', 'steam', month, 'payout'), { payout: 9111325 });
+});
+
+test('the native Steam country CSV adds net figures without replacing statement totals', () => {
+  const supplement = countryReport();
+  assert.equal(supplement.kind, 'steam-net');
+  assert.deepEqual(supplement.rows.map(({ netUnits, net }) => [netUnits, net]), [[11, 2084000], [-1, -2500]]);
+  assert.throws(() => parseReport(countryCsv, 'steam', '2026-10', 'sales'), /Choose the complete month/);
+  assert.throws(() => parseReport(countryCsv.replace('11-30', '11-22'), 'steam', month, 'sales'), /Choose the complete month/);
+  const [steamPeriod] = mergeSalesReports([supplement, fromCsv(steam, 'steam')]);
+  assert.deepEqual(steamPeriod.rows[0], { game: 'Game Store Chronicle', units: 12, gross: 10062500, refunds: 152500, earnings: 6495400, netUnits: 11, net: 2084000 });
 });
 
 test('built Worker serves private sales, isolates D1 data and safely handles repeated or concurrent imports', async () => {
@@ -81,8 +102,9 @@ test('built Worker serves private sales, isolates D1 data and safely handles rep
     assert.deepEqual((await Promise.all([submit(amended), submit(competing)])).map(response => response.status).sort(), [200, 409]);
     assert.equal((await submit(fromCsv(microsoft, 'microsoft'))).status, 201);
     assert.equal((await submit({ kind: 'payout', store: 'steam', month, revision: 0, payout: 1e6 })).status, 201);
+    assert.equal((await submit(countryReport())).status, 201);
     const { reports } = await (await get(api)).json();
-    assert.equal(reports.length, 3);
+    assert.equal(reports.length, 4);
     assert.equal(reports.find(report => report.kind === 'payout').payout, 1e6);
     assert.equal(reports.find(report => report.kind === 'sales' && report.store === 'steam').revision, 2);
     const db = await runtime.getD1Database('OBSERVATORY_DB');

@@ -1,4 +1,4 @@
-import { games, metricKeys, metrics, moneyScale, nameKey, stores, sumMetrics } from './model.mjs';
+import { countMetric, games, mergeSalesReports, metricKeys, metrics, moneyScale, nameKey, stores, sumMetrics } from './model.mjs';
 import { parseReport, reportWithMapping } from './report.mjs';
 
 const $ = id => document.getElementById(id);
@@ -8,7 +8,7 @@ const copies = new Intl.NumberFormat('en-US');
 const monthFormat = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const dateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const monthLabel = value => monthFormat.format(new Date(value + '-01T00:00:00Z'));
-const formatted = (key, value) => value === null ? '—' : key === 'units' ? copies.format(value) : money.format(value / moneyScale);
+const formatted = (key, value) => value == null ? '—' : countMetric(key) ? copies.format(value) : money.format(value / moneyScale);
 const storeKeys = Object.keys(stores);
 const dialog = $('import-dialog');
 const gameOptions = document.createElement('datalist');
@@ -66,14 +66,16 @@ function populateFilters() {
 
 function renderTrend(sales, selectedStore) {
   const trend = $('trend');
+  const metric = $('trend-metric').value;
+  $('trend-description').textContent = metric === 'gross' ? 'Reported sales before refunds, in USD.' : 'Store-reported net sales in USD.';
   const months = [...new Set(sales.map(report => report.month))].sort().slice(-12);
   if (!months.length) {
     trend.replaceChildren(el('p', 'No sales reports for this selection.', 'empty'));
     return;
   }
-  const values = new Map(sales.map(report => [report.month + report.store, sumMetrics(report.rows).gross]));
+  const values = new Map(sales.map(report => [report.month + report.store, sumMetrics(report.rows)[metric]]));
   let largest = 1;
-  for (const value of values.values()) largest = Math.max(value ?? 0, largest);
+  for (const value of values.values()) largest = Math.max(Math.abs(value ?? 0), largest);
   trend.replaceChildren(...months.map(month => {
     const row = el('div', undefined, 'trend-row');
     const date = el('time', monthLabel(month));
@@ -84,11 +86,11 @@ function renderTrend(sales, selectedStore) {
       const bar = el('div', undefined, 'bar-row ' + store);
       const track = el('div', undefined, 'bar-track');
       track.setAttribute('aria-hidden', 'true');
-      const fill = el('div', undefined, 'bar-fill');
-      fill.style.width = ((value ?? 0) / largest * 100).toFixed(2) + '%';
+      const fill = el('div', undefined, value < 0 ? 'bar-fill negative' : 'bar-fill');
+      fill.style.width = (Math.abs(value ?? 0) / largest * 100).toFixed(2) + '%';
       track.append(fill);
-      const amount = el('output', formatted('gross', value));
-      amount.setAttribute('aria-label', stores[store] + ', ' + (value === null ? 'unavailable' : formatted('gross', value)));
+      const amount = el('output', formatted(metric, value));
+      amount.setAttribute('aria-label', stores[store] + ', ' + (value === null ? 'unavailable' : formatted(metric, value)));
       bar.title = amount.getAttribute('aria-label');
       bar.append(track, amount);
       bars.append(bar);
@@ -112,7 +114,7 @@ function renderBreakdown(rows, title, selectedGame) {
     groups.get(key).rows.push(row);
   }
   if (!groups.size) {
-    emptyTable(breakdown, 5, 'No sales reports for this selection.');
+    emptyTable(breakdown, 1 + metricKeys.length, 'No sales reports for this selection.');
     return;
   }
   const totals = [...groups].map(([key, group]) => ({ key, title: group.title, ...sumMetrics(group.rows) }));
@@ -153,11 +155,12 @@ function renderPayouts(payouts) {
 function renderSources(selectedMonth) {
   $('sources').replaceChildren(...storeKeys.map(store => {
     const source = el('section', undefined, 'source');
-    const sales = reports.filter(report => report.kind === 'sales' && report.store === store);
+    const sales = reports.filter(report => report.kind !== 'payout' && report.store === store);
     const payouts = reports.filter(report => report.kind === 'payout' && report.store === store);
     const recent = [...sales, ...payouts].map(report => report.importedAt).sort().at(-1);
     const month = selectedMonth ? sales.find(report => report.month === selectedMonth) : null;
-    let label = sales.length ? sales.length + ' sales month' + (sales.length === 1 ? '' : 's') : 'No sales reports imported';
+    const count = new Set(sales.map(report => report.month)).size;
+    let label = count ? count + ' sales month' + (count === 1 ? '' : 's') : 'No sales reports imported';
     if (selectedMonth) label = month ? 'Sales report imported for ' + monthLabel(selectedMonth) : 'No sales report for ' + monthLabel(selectedMonth);
     source.append(el('h3', stores[store]), el('p', label + ' · ' + payouts.length + ' payout report' + (payouts.length === 1 ? '' : 's')));
     if (recent) source.append(el('p', 'Last saved ' + dateFormat.format(new Date(recent))));
@@ -168,7 +171,7 @@ function renderSources(selectedMonth) {
 function render() {
   const month = $('period').value, store = $('store').value, game = $('game').value;
   const matching = reports.filter(report => (!month || report.month === month) && (!store || report.store === store));
-  const sales = matching.filter(report => report.kind === 'sales')
+  const sales = mergeSalesReports(matching)
     .map(report => ({ ...report, rows: report.rows.filter(row => !game || nameKey(row.game) === game) }))
     .filter(report => report.rows.length);
   const rows = sales.flatMap(report => report.rows.map(row => ({ ...row, store: report.store })));
@@ -218,7 +221,7 @@ function updateImportHelp() {
   const microsoft = $('import-store').value === 'microsoft';
   const text = payout ? 'Enter the total actually paid in USD for this storefront and payment month.'
     : microsoft ? 'Open Download report → Earnings - Store in Partner Center. The import uses rows for the selected month. You can also use the template.'
-      : 'Open Reports in Steamworks, choose the month, and copy the All platforms figures into the template. Use Revenue Share → Total for earnings.';
+      : 'Open Reports in Steamworks and choose the month. The Steam Sales by Country CSV supplies net figures. The template adds paid copies, gross sales, refunds and earnings from the All platforms statement.';
   const csv = payout ? 'report_month,payout_usd'
     : 'report_month,product_id,product_name,paid_units,gross_sales_usd,refunds_usd,publisher_earnings_usd';
   $('template').download = payout ? 'imponix-payout-template.csv' : 'imponix-sales-template.csv';
@@ -229,11 +232,11 @@ function updateImportHelp() {
   $('import-help').textContent = text;
 }
 
-function previewProducts(products) {
+function previewProducts(products, columns) {
   const table = el('table');
   table.setAttribute('aria-label', 'Imported products and game matches');
   const head = table.createTHead().insertRow();
-  for (const title of ['Store product', 'Imponix game', 'Paid copies', 'Gross sales', 'Refunds', 'Earnings']) {
+  for (const title of ['Store product', 'Imponix game', ...columns.map(key => metrics[key])]) {
     const label = el('th', title);
     label.scope = 'col';
     head.append(label);
@@ -250,7 +253,7 @@ function previewProducts(products) {
     game.value = product.game;
     gameInputs.set(product.key, game);
     cell.append(game);
-    row.append(el('td', product.name), cell, ...metricKeys.map(key => el('td', formatted(key, product[key]))));
+    row.append(el('td', product.name), cell, ...columns.map(key => el('td', formatted(key, product[key]))));
   }
   return table;
 }
@@ -266,23 +269,26 @@ async function review(event) {
   }
   const kind = $('import-kind').value, store = $('import-store').value, month = $('import-month').value;
   try {
-    const existing = reports.find(report => report.kind === kind && report.store === store && report.month === month);
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (id !== reading) return;
     const encoding = bytes[0] === 255 && bytes[1] === 254 ? 'utf-16le' : bytes[0] === 254 && bytes[1] === 255 ? 'utf-16be' : 'utf-8';
     const source = new TextDecoder(encoding, { fatal: true }).decode(bytes);
     const parsed = parseReport(source, store, month, kind);
-    draft = { kind, store, month, revision: existing?.revision ?? 0, ...parsed };
+    const reportKind = parsed.kind ?? kind;
+    const existing = reports.find(report => report.kind === reportKind && report.store === store && report.month === month);
+    const reportType = reportKind === 'steam-net' ? 'net sales' : kind;
+    draft = { ...parsed, kind: reportKind, store, month, revision: existing?.revision ?? 0 };
     $('replace-notice').hidden = !existing;
-    $('replace-notice').textContent = existing ? 'Saving will replace the current ' + stores[store] + ' ' + (kind === 'sales' ? 'sales' : 'payout') + ' report for ' + monthLabel(month) + '.' : '';
+    $('replace-notice').textContent = existing ? 'Saving will replace the current ' + stores[store] + ' ' + reportType + ' report for ' + monthLabel(month) + '.' : '';
     $('import-save').textContent = existing ? 'Replace report' : 'Save report';
     if (kind === 'payout') {
       $('preview-body').replaceChildren();
       $('preview-total').textContent = monthLabel(month) + ' payout · ' + formatted('payout', parsed.payout);
     } else {
       const totals = sumMetrics(parsed.products);
-      $('preview-body').replaceChildren(previewProducts(parsed.products));
-      $('preview-total').textContent = metricKeys.map(key => metrics[key] + ' ' + formatted(key, totals[key])).join(' · ');
+      const columns = reportKind === 'steam-net' ? ['netUnits', 'net'] : ['units', 'gross', 'refunds', 'earnings'];
+      $('preview-body').replaceChildren(previewProducts(parsed.products, columns));
+      $('preview-total').textContent = columns.map(key => metrics[key] + ' ' + formatted(key, totals[key])).join(' · ');
     }
     $('import-preview').hidden = false;
     $('preview-title').tabIndex = -1;
@@ -307,6 +313,7 @@ async function save() {
     $('period').value = report.month;
     $('store').value = '';
     $('game').value = '';
+    if (report.kind === 'steam-net') $('trend-metric').value = 'net';
     render();
     dialog.close();
     status('notice', result.unchanged ? 'This report was already saved.' : stores[report.store] + ' report saved for ' + monthLabel(report.month) + '.');
@@ -324,7 +331,7 @@ async function save() {
   }
 }
 
-for (const id of ['period', 'store', 'game']) $(id).addEventListener('change', render);
+for (const id of ['period', 'store', 'game', 'trend-metric']) $(id).addEventListener('change', render);
 $('import-open').addEventListener('click', () => {
   $('import-form').reset();
   if ($('store').value) $('import-store').value = $('store').value;

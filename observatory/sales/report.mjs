@@ -181,6 +181,27 @@ function microsoftProducts(columns, month) {
 
 export function parseReport(text, store, month, kind) {
   if (!isMonth(month)) throw new Error('Choose the month covered by the report.');
+  const countryReport = /^Steam Sales by Country for (\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})[ \t]*(?:\r?\n|$)/i;
+  const steamText = text.replace(/^\uFEFF/, '').replace(/^sep=,[ \t]*\r?\n/i, '');
+  const dateRange = countryReport.exec(steamText);
+  if (dateRange && kind === 'sales' && store === 'steam') {
+    const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+    if (dateRange[1] !== month + '-01' || dateRange[2] !== month + '-' + lastDay) {
+      throw new Error('Choose the complete month shown in the Steam Sales by Country export.');
+    }
+    const { find, data } = columnsFrom(steamText.slice(dateRange[0].length));
+    const fields = ['country', 'sku', 'platform', 'netunitssold', 'netsteamsalesusd'];
+    if (fields.some(field => !find(field))) throw new Error('The Steam Sales by Country export is missing required columns.');
+    const products = summarizeProducts(data.map(row => {
+      const [, name, id] = /^(.*) \((\d+)\)$/.exec(row.sku) ?? [null, row.sku, ''];
+      const netUnits = number(row.netunitssold, 'Net Units Sold', true);
+      const net = number(row.netsteamsalesusd, 'Net Steam Sales (USD)');
+      if (netUnits === null || net === null) throw new Error('A Steam country row is missing its net units or sales.');
+      return product('steam', id, name, { netUnits, net });
+    }));
+    if (products.length > 250) throw new Error('The Steam report has more than 250 products.');
+    return { kind: 'steam-net', products };
+  }
   const columns = columnsFrom(text);
   if (kind === 'payout') {
     const amount = columns.find('payout_usd');
