@@ -12,11 +12,14 @@ export const games = [
   { name: 'Muchi', steam: ['5473030'], releases: [{ store: 'steam', day: '2026-12-03', planned: true }] },
 ];
 
+export const firstSalesDay = games.flatMap(game => game.releases.filter(release => !release.planned).map(release => release.day)).sort()[0];
+export const firstSalesMonth = firstSalesDay.slice(0, 7);
+
 export const metrics = {
   units: 'Paid copies',
   gross: 'Gross sales',
   refunds: 'Refunds & chargebacks',
-  earnings: 'Publisher earnings',
+  earnings: 'Imponix earnings',
   netUnits: 'Net copies',
   net: 'Net storefront sales',
 };
@@ -29,6 +32,7 @@ export const isMonth = value => typeof value === 'string' && /^(?:20\d{2})-(?:0[
 export const isSalesDay = value => typeof value === 'string' && isMonth(value.slice(0, 7))
   && /^\d{4}-\d{2}-(?:0[1-9]|[12]\d|3[01])$/.test(value)
   && new Date(value).toISOString().slice(0, 10) === value;
+export const isSelectableSalesDay = value => isSalesDay(value) && value >= firstSalesDay;
 
 export function includesMonth(month, from, to) {
   const [year, number] = month.split('-').map(Number);
@@ -37,9 +41,28 @@ export function includesMonth(month, from, to) {
 }
 
 export function salesInRange(monthly, daily, from, to) {
-  const complete = monthly.filter(({ month }) => includesMonth(month, from, to));
+  // At the launch boundary the first statement is available only as a whole month.
+  const statementStart = from === firstSalesDay ? firstSalesMonth + '-01' : from;
+  const complete = monthly.filter(({ month }) => includesMonth(month, statementStart, to));
   const covered = new Set(complete.map(({ store, month }) => store + month));
   return complete.concat(daily.filter(({ store, month, day }) => day >= from && day <= to && !covered.has(store + month)));
+}
+
+export function salesTrendPeriods(sales, range) {
+  if (!sales.length) return { byDay: false, periods: [] };
+  const months = sales.map(report => report.month).sort();
+  const from = range?.from ?? months[0] + '-01';
+  const to = range?.to ?? months.at(-1) + '-01';
+  const byDay = Boolean(range && sales.every(report => report.day) && Date.parse(to) - Date.parse(from) < 366 * 86_400_000);
+  const cursor = new Date(byDay ? from : from.slice(0, 7) + '-01');
+  const end = Date.parse(to);
+  const periods = [];
+  while (cursor.getTime() <= end) {
+    periods.push(cursor.toISOString().slice(0, byDay ? 10 : 7));
+    if (byDay) cursor.setUTCDate(cursor.getUTCDate() + 1);
+    else cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+  }
+  return { byDay, periods };
 }
 
 export function matchingGame(store, productId, productName) {

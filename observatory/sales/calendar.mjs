@@ -1,12 +1,14 @@
-import { games, isSalesDay, nameKey, stores } from './model.mjs';
+import { firstSalesDay, firstSalesMonth, games, isSelectableSalesDay, nameKey, stores } from './model.mjs';
 
-const minYear = 2000, maxYear = 2099;
+const maxYear = 2099;
 const monthName = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' });
 const dayName = new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone: 'UTC' });
 const shortDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const date = (year, month, day = 1) => new Date(Date.UTC(year, month, day));
 const dayKey = value => value.toISOString().slice(0, 10);
 const fromKey = value => new Date(value + 'T00:00:00Z');
+const launch = fromKey(firstSalesDay);
+const minYear = launch.getUTCFullYear(), minMonth = launch.getUTCMonth();
 const releaseLabel = release => `${release.game} · ${stores[release.store]}${release.planned ? ' · Planned' : ''}`;
 
 function releaseDot(store) {
@@ -45,7 +47,8 @@ export function initReleaseCalendar() {
     const todayKey = dayKey(date(today.getFullYear(), today.getMonth(), today.getDate()));
     month.value = displayMonth;
     year.value = displayYear;
-    previous.disabled = displayYear === minYear && displayMonth === 0;
+    for (const option of month.options) option.disabled = displayYear === minYear && Number(option.value) < minMonth;
+    previous.disabled = monthKey === firstSalesMonth;
     next.disabled = displayYear === maxYear && displayMonth === 11;
 
     for (let start = 1 - first.getUTCDay(); start <= last; start += 7) {
@@ -55,6 +58,7 @@ export function initReleaseCalendar() {
         if (number < 1 || number > last) continue;
         const current = date(displayYear, displayMonth, number);
         const key = dayKey(current);
+        if (key < firstSalesDay) continue;
         const launches = monthReleases.filter(release => release.day === key);
         const button = document.createElement('button');
         button.type = 'button';
@@ -95,9 +99,10 @@ export function initReleaseCalendar() {
 
   function setMonth(displayYear, displayMonth) {
     const first = date(displayYear, displayMonth);
-    if (first.getUTCFullYear() < minYear || first.getUTCFullYear() > maxYear) return;
+    if (first.getUTCFullYear() > maxYear) return;
     const last = date(displayYear, displayMonth + 1, 0).getUTCDate();
-    cursor = date(displayYear, displayMonth, Math.min(cursor.getUTCDate(), last));
+    const preferred = date(displayYear, displayMonth, Math.min(cursor.getUTCDate(), last));
+    cursor = preferred < launch ? launch : preferred;
     renderCalendar();
   }
 
@@ -118,7 +123,7 @@ export function initReleaseCalendar() {
           .map(release => ({ ...release, game: game.name })))
         .sort((a, b) => a.day.localeCompare(b.day));
       const other = document.getElementById(input.id === 'date-from' ? 'date-to' : 'date-from').value;
-      const initial = [input.value, other].find(isSalesDay) || (selectedGame &&
+      const initial = [input.value, other].find(isSelectableSalesDay) || (selectedGame &&
         (releases.findLast(release => !release.planned)?.day ?? releases[0]?.day));
       const now = new Date();
       cursor = initial ? fromKey(initial) : date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -152,7 +157,7 @@ export function initReleaseCalendar() {
     if (Object.hasOwn(offsets, event.key)) {
       event.preventDefault();
       current.setUTCDate(current.getUTCDate() + offsets[event.key]);
-      if (!isSalesDay(dayKey(current))) return;
+      if (!isSelectableSalesDay(dayKey(current))) return;
       cursor = current;
       renderCalendar();
     } else if (event.key === 'PageUp' || event.key === 'PageDown') {

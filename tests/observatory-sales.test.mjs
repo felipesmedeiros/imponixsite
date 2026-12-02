@@ -4,7 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { parseReport, reportWithMapping } from '../observatory/sales/report.mjs';
-import { isSalesDay, mergeSalesReports, refundShare, salesInRange, summarizeReportedMetrics, sumMetrics } from '../observatory/sales/model.mjs';
+import { firstSalesDay, isSalesDay, isSelectableSalesDay, mergeSalesReports, refundShare, salesInRange, salesTrendPeriods, summarizeReportedMetrics, sumMetrics } from '../observatory/sales/model.mjs';
 
 const steam = [
   'report_month,product_id,product_name,paid_units,gross_sales_usd,refunds_usd,publisher_earnings_usd',
@@ -87,6 +87,35 @@ test('custom dates include both endpoints and never count a daily row again insi
   assert.equal(isSalesDay('2028-02-29'), true);
 });
 
+test('the launch is the earliest selectable date and includes its statement when the range reaches month end', () => {
+  const launchStatement = { store: 'steam', month: '2024-09' };
+  const launchDay = { ...launchStatement, day: '2024-09-12' };
+  assert.equal(firstSalesDay, '2024-09-12');
+  assert.equal(isSelectableSalesDay('2024-09-11'), false);
+  assert.equal(isSelectableSalesDay(firstSalesDay), true);
+  assert.deepEqual(salesInRange([launchStatement], [launchDay], firstSalesDay, '2024-09-30'), [launchStatement]);
+  assert.deepEqual(salesInRange([launchStatement], [launchDay], firstSalesDay, '2024-09-29'), [launchDay]);
+  assert.deepEqual(salesInRange([launchStatement], [launchDay], '2024-09-13', '2024-09-30'), []);
+});
+
+test('sales trends show all periods, including gaps and ranges beyond the old limits', () => {
+  const monthly = [{ month: '2024-09' }, { month: '2026-10' }];
+  const trend = salesTrendPeriods(monthly, { from: firstSalesDay, to: '2026-12-02' });
+  assert.equal(trend.byDay, false);
+  assert.equal(trend.periods.length, 28);
+  assert.deepEqual(trend.periods.slice(0, 2), ['2024-09', '2024-10']);
+  assert.equal(trend.periods.at(-1), '2026-12');
+  assert.equal(salesTrendPeriods(monthly).periods.length, 26);
+
+  const daily = [{ day: '2026-10-02', month: '2026-10' }, { day: '2026-11-21', month: '2026-11' }];
+  const byDay = salesTrendPeriods(daily, { from: '2026-10-01', to: '2026-12-02' });
+  assert.equal(byDay.byDay, true);
+  assert.equal(byDay.periods.length, 63);
+  assert.equal(byDay.periods[0], '2026-10-01');
+  assert.equal(byDay.periods.at(-1), '2026-12-02');
+  assert.equal(salesTrendPeriods(daily, { from: firstSalesDay, to: '2026-12-02' }).byDay, false);
+});
+
 test('the native Steam country CSV adds net figures without replacing statement totals', () => {
   const supplement = countryReport();
   assert.equal(supplement.kind, 'steam-net');
@@ -122,6 +151,7 @@ test('built Worker serves private sales, isolates D1 data and safely handles rep
     }
     const html = await (await get(page)).text();
     assert.match(html, /Game sales/);
+    assert.match(html, /Imponix earnings/);
     assert.match(html, /id="release-calendar"/);
     assert.match((await get(page + 'calendar.mjs')).headers.get('Content-Type'), /javascript/);
     assert.match(await (await get('/observatory/')).text(), /href="\/observatory\/sales\/"/);

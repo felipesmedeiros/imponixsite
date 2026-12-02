@@ -1,4 +1,4 @@
-import { countMetric, games, includesMonth, isSalesDay, mergeSalesReports, metricKeys, metrics, moneyScale, nameKey, refundShare, salesInRange, stores, summarizeReportedMetrics, sumMetrics } from './model.mjs';
+import { countMetric, firstSalesDay, firstSalesMonth, games, includesMonth, isSelectableSalesDay, mergeSalesReports, metricKeys, metrics, moneyScale, nameKey, refundShare, salesInRange, salesTrendPeriods, stores, summarizeReportedMetrics, sumMetrics } from './model.mjs';
 import { parseReport, reportWithMapping } from './report.mjs';
 import { initReleaseCalendar } from './calendar.mjs';
 
@@ -80,7 +80,7 @@ function knownGames() {
 function populateFilters() {
   const period = $('period'), game = $('game');
   const chosenMonth = period.value, chosenGame = game.value;
-  const months = [...new Set(reports.map(report => report.month))].sort().reverse();
+  const months = [...new Set(reports.map(report => report.month))].filter(month => month >= firstSalesMonth).sort().reverse();
   const catalog = knownGames();
   period.replaceChildren(new Option('All imported months', ''), ...months.map(month => new Option(monthLabel(month), month)));
   if (dateRange) period.add(new Option('Custom date range', 'custom'), 1);
@@ -93,11 +93,10 @@ function populateFilters() {
 function renderTrend(sales, selectedStore) {
   const trend = $('trend');
   const metric = $('trend-metric').value;
-  const byDay = dateRange && sales.length && sales.every(report => report.day);
+  const { byDay, periods } = salesTrendPeriods(sales, dateRange);
   $('trend-title').textContent = byDay ? 'Sales by day' : 'Sales by month';
   $('trend-description').textContent = metric === 'gross' ? 'Reported sales before refunds, in USD.' : 'Store-reported net sales in USD.';
   const periodFor = report => byDay ? report.day : report.month;
-  const periods = [...new Set(sales.map(periodFor))].sort().slice(byDay ? -31 : -12);
   const activeStores = selectedStore ? [selectedStore] : storeKeys;
   for (const item of $('trend-legend').children) item.hidden = !activeStores.includes(item.dataset.store);
   if (!periods.length) {
@@ -240,7 +239,8 @@ function renderSources(selectedMonth) {
 
 function render() {
   const month = $('period').value, store = $('store').value, game = $('game').value;
-  const matching = reports.filter(report => (dateRange || !month || report.month === month) && (!store || report.store === store));
+  const matching = reports.filter(report => report.month >= firstSalesMonth
+    && (dateRange || !month || report.month === month) && (!store || report.store === store));
   const monthly = mergeSalesReports(matching);
   const selected = dateRange ? salesInRange(monthly, dateRange.daily.filter(report => !store || report.store === store), dateRange.from, dateRange.to) : monthly;
   const sales = selected
@@ -260,7 +260,10 @@ function render() {
     }
   }
   const coverage = sales.length ? '* Totals include only the entries that reported a figure. A dash means no figure is available.' : 'Import a monthly sales report or connect a storefront to get started.';
-  const rangeCoverage = 'Date ranges use daily figures for partial months. Older monthly statements are included when the whole month is selected.';
+  const usedLaunchStatement = dateRange?.from === firstSalesDay && sales.some(report => !report.day && report.month === firstSalesMonth);
+  const rangeCoverage = usedLaunchStatement
+    ? `${monthLabel(firstSalesMonth)} uses the full launch-month statement. Other partial months use daily figures.`
+    : 'Date ranges use daily figures for partial months. Older monthly statements are included when the whole month is selected.';
   const message = dateRange ? (rows.length ? rangeCoverage + ' ' + coverage : 'No daily or complete monthly reports match the selected dates.') : coverage;
   status('notice', dateRange || rows.length || !reports.length ? message : 'No sales reports match the selected filters.');
   renderTrend(sales, store);
@@ -301,7 +304,7 @@ async function load() {
 async function applyDates(event) {
   event.preventDefault();
   const from = $('date-from').value, to = $('date-to').value;
-  if (!isSalesDay(from) || !isSalesDay(to) || from > to) {
+  if (!isSelectableSalesDay(from) || !isSelectableSalesDay(to) || from > to) {
     status('notice', 'Choose a start date on or before the end date.', true);
     return;
   }
@@ -551,6 +554,10 @@ $('period').addEventListener('change', () => {
   render();
 });
 $('date-range').addEventListener('submit', applyDates);
+$('date-from').min = $('date-to').min = firstSalesDay;
+$('date-from').value = firstSalesDay;
+const today = new Date();
+$('date-to').value = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())).toISOString().slice(0, 10);
 initReleaseCalendar();
 $('import-open').addEventListener('click', () => {
   $('import-form').reset();
