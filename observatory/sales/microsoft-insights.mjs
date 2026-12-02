@@ -9,20 +9,42 @@ const queryName = 'Imponix Sales Dashboard - Acquisitions';
 const reportName = 'Imponix Sales Dashboard - Microsoft sales';
 const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-async function jsonResponse(response) {
-  if ([401, 403].includes(response.status)) throw new SalesSyncError('permission');
+async function jsonResponse(response, stage) {
+  let body;
+  try { body = await upstreamJson(response); } catch (error) {
+    if (response.ok) throw error;
+  }
+  const status = !response.ok ? response.status : body?.statusCode;
+  if (status >= 400) {
+    const codes = Array.isArray(body?.error_codes) ? body.error_codes.filter(Number.isSafeInteger).slice(0, 4) : [];
+    // Error messages can contain account identifiers and request details.
+    const message = [body?.error, body?.message, body?.error?.code].filter(value => typeof value === 'string').join(' ');
+    console.warn('Microsoft Store Insights request failed', { stage, status, codes,
+      authorization: /invalid_client|invalid_resource|unauthori[sz]ed|permission|forbidden|access denied|manager role/i.test(message),
+    });
+    throw new SalesSyncError([401, 403].includes(status) ? 'permission' : 'provider');
+  }
   if (!response.ok) throw new SalesSyncError('provider');
-  return upstreamJson(response);
+  return body;
+}
+
+async function request(fetcher, url, options, stage) {
+  try { return await upstream(fetcher, url, options); }
+  catch (error) {
+    console.warn('Microsoft Store Insights request failed', { stage, timeout: error?.name === 'TimeoutError' });
+    throw new SalesSyncError('provider');
+  }
 }
 
 async function getToken(config, fetcher) {
-  const response = await upstream(fetcher, `https://login.microsoftonline.com/${config.tenant}/oauth2/token`, {
+  const stage = 'Entra token';
+  const response = await request(fetcher, `https://login.microsoftonline.com/${config.tenant}/oauth2/token`, {
     method: 'POST',
     body: new URLSearchParams({
       grant_type: 'client_credentials', client_id: config.client, client_secret: config.secret, resource,
     }),
-  });
-  const body = await jsonResponse(response);
+  }, stage);
+  const body = await jsonResponse(response, stage);
   if (typeof body.access_token !== 'string' || !body.access_token) throw new SalesSyncError('permission');
   return body.access_token;
 }
@@ -31,13 +53,12 @@ export async function syncMicrosoftInsights(db, row, config, now, fetcher = fetc
   const accessToken = await getToken(config, fetcher);
   async function call(path, input, { pending = false } = {}) {
     const headers = { Authorization: 'Bearer ' + accessToken };
-    const response = await upstream(fetcher, insights + path, input
+    const stage = requestStage(path, input);
+    const response = await request(fetcher, insights + path, input
       ? { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(input) }
-      : { headers });
+      : { headers }, stage);
     if (pending && response.status === 404) return [];
-    const body = await jsonResponse(response);
-    if ([401, 403].includes(body.statusCode)) throw new SalesSyncError('permission');
-    if (body.statusCode >= 400) throw new SalesSyncError('provider');
+    const body = await jsonResponse(response, stage);
     if (!Array.isArray(body.value)) throw new SalesSyncError('format');
     return body.value;
   }
@@ -68,4 +89,9 @@ export async function syncMicrosoftInsights(db, row, config, now, fetcher = fetc
   let reports;
   try { reports = microsoftInsightsReports(text, months); } catch { throw new SalesSyncError('format'); }
   return { payload: { queryId }, reports, complete: true, state: Object.keys(reports).length ? 'ready' : 'empty', nextAt: now + oneDay };
+}
+
+function requestStage(path, input) {
+  if (path === 'ScheduledQueries') return input ? 'Create report query' : 'Find report query';
+  return input ? 'Queue report' : 'Check report';
 }
