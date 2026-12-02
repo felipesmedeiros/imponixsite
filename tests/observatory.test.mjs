@@ -33,7 +33,7 @@ const req = (path, options) => new Request(`https://imponix.com${path}`, options
 const authorized = { authorize: async () => true };
 
 test('every private page, asset, API and export fails closed without a valid Access token', async () => {
-  for (const path of ['/observatory', '/observatory/', '/observatory/gsc/', '/observatory/bridge.js', '/observatory/gsc/assets/test.js', '/observatory/noema/api/snapshots', '/observatory/photoncytosis/api/archive.json']) {
+  for (const path of ['/observatory', '/observatory/', '/observatory/gsc/', '/observatory/bridge.js', '/observatory/private-nav.css', '/observatory/sales/', '/observatory/gsc/assets/test.js', '/observatory/noema/api/snapshots', '/observatory/photoncytosis/api/archive.json']) {
     const response = await handleObservatory(req(path, { headers: { 'Cf-Access-Authenticated-User-Email': 'imponixgamestudio@gmail.com' } }), {});
     assert.equal(response.status, 401, path);
     assert.match(response.headers.get('Cache-Control'), /no-store/);
@@ -173,6 +173,26 @@ test('report writes preserve snapshots and an in-progress download', async () =>
   const response = await handleObservatory(req('/observatory/gsc/api/reports', { method: 'POST', headers: { Origin:'https://imponix.com','Content-Type':'application/json' }, body: JSON.stringify({ label:'Publisher report', source:'Steamworks', asOf:'2026-01-01', population:'owners', uniquePlayers:12 }) }), { OBSERVATORY_DB: db }, authorized);
   assert.equal(response.status, 201); const body = await response.json(); assert.equal(body.reports.length,1); assert.deepEqual(body.snapshots, JSON.parse(original).snapshots);
   assert.equal(db.sqlite.prepare('SELECT job FROM observatory_history').get().job, '{"id":"download"}'); db.sqlite.close();
+});
+
+test('the private menu links to both views and marks the current section on every private page', async () => {
+  for (const [path, current] of [
+    ['/observatory/', 'href="/observatory/" aria-current="page"'],
+    ['/observatory/sales/', 'href="/observatory/sales/" aria-current="page"'],
+    ...['gsc', 'noema', 'photoncytosis'].map(slug => ['/observatory/' + slug + '/', 'href="/observatory/" aria-current="location"']),
+  ]) {
+    const response = await handleObservatory(req(path), {}, authorized);
+    assert.equal(response.status, 200, path);
+    const page = await response.text();
+    const menu = page.match(/<nav class="imponix-private-nav" aria-label="Private workspace">([\s\S]+?)<\/nav>/)?.[1];
+    assert.ok(menu, path);
+    assert.match(menu, /href="\/observatory\/"[^>]*>Observatory<\/a>/);
+    assert.match(menu, /href="\/observatory\/sales\/"[^>]*>Sales<\/a>/);
+    assert.ok(menu.includes(current), path);
+    assert.equal((menu.match(/aria-current=/g) || []).length, 1);
+    assert.match(page, /href="\/observatory\/private-nav.css"/);
+    assert.match(page, /href="\/cdn-cgi\/access\/logout">Sign out/);
+  }
 });
 
 test('no snapshot histories or source maps are packaged as public assets', async () => {

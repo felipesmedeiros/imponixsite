@@ -4,6 +4,24 @@ import { resolve, extname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.otf': 'font/otf', '.svg': 'image/svg+xml' };
+
+function withPrivateNav(html, page) {
+  const currentObservatory = page === 'sales' ? '' : page === 'hub' ? ' aria-current="page"' : ' aria-current="location"';
+  const currentSales = page === 'sales' ? ' aria-current="page"' : '';
+  const bar = `<div class="imponix-private-bar">
+  <div class="imponix-private-inner">
+    <a class="imponix-private-brand" href="/" aria-label="Imponix home">IMPONIX</a>
+    <nav class="imponix-private-nav" aria-label="Private workspace">
+      <a href="/observatory/"${currentObservatory}>Observatory</a>
+      <a href="/observatory/sales/"${currentSales}>Sales</a>
+    </nav>
+    <a class="imponix-private-logout" href="/cdn-cgi/access/logout">Sign out</a>
+  </div>
+</div>`;
+  return html.replace('</head>', '<link rel="stylesheet" href="/observatory/private-nav.css"></head>')
+    .replace('<body>', `<body data-imponix-private="${page}">${bar}`);
+}
+
 export async function buildObservatories() {
   const assets = {};
   for (const slug of ['gsc', 'noema', 'photoncytosis']) {
@@ -17,16 +35,18 @@ export async function buildObservatories() {
         const key = `/observatory/${slug}/${relative(outDir, path).replaceAll('\\', '/')}`;
         let bytes = await readFile(path);
         if (file.name === 'index.html') {
-          const bridge = '<script src="/observatory/bridge.js"></script>';
-          bytes = Buffer.from(bytes.toString().replace('<head>', `<head>${bridge}<meta name="robots" content="noindex,nofollow,noarchive">`).replace('<body>', '<body><a href="/observatory/" style="position:fixed;bottom:12px;right:12px;z-index:9999;background:#171b25;color:white;padding:10px 16px;border:1px solid #697080;border-radius:5px;font:13px system-ui;text-decoration:none">← All observatories</a>'));
+          const head = '<head><script src="/observatory/bridge.js"></script><meta name="robots" content="noindex,nofollow,noarchive">';
+          bytes = Buffer.from(withPrivateNav(bytes.toString().replace('<head>', head), slug));
         }
         assets[key] = [types[extname(path)] || 'application/octet-stream', bytes.toString('base64')];
       }
     }
     await collect(outDir);
   }
-  for (const name of ['hub.html', 'hub.css', 'bridge.js', 'sales/index.html', 'sales/dashboard.css', 'sales/dashboard.mjs', 'sales/report.mjs', 'sales/model.mjs']) {
-    const bytes = await readFile(resolve(root, 'observatory', name));
+  const pages = { 'hub.html': 'hub', 'sales/index.html': 'sales' };
+  for (const name of ['hub.html', 'hub.css', 'private-nav.css', 'bridge.js', 'sales/index.html', 'sales/dashboard.css', 'sales/dashboard.mjs', 'sales/report.mjs', 'sales/model.mjs']) {
+    const source = await readFile(resolve(root, 'observatory', name));
+    const bytes = pages[name] ? Buffer.from(withPrivateNav(source.toString(), pages[name])) : source;
     assets[`/observatory/${name}`] = [types[extname(name)], bytes.toString('base64')];
   }
   await mkdir(resolve(root, 'observatory/generated'), { recursive: true });
