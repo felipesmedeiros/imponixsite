@@ -95,6 +95,8 @@ function renderTrend(sales, selectedStore) {
   $('trend-description').textContent = metric === 'gross' ? 'Reported sales before refunds, in USD.' : 'Store-reported net sales in USD.';
   const periodFor = report => byDay ? report.day : report.month;
   const periods = [...new Set(sales.map(periodFor))].sort().slice(byDay ? -31 : -12);
+  const activeStores = selectedStore ? [selectedStore] : storeKeys;
+  for (const item of $('trend-legend').children) item.hidden = !activeStores.includes(item.dataset.store);
   if (!periods.length) {
     trend.replaceChildren(el('p', 'No sales reports for this selection.', 'empty'));
     return;
@@ -106,31 +108,61 @@ function renderTrend(sales, selectedStore) {
     groups.get(key).push(...report.rows);
   }
   const values = new Map([...groups].map(([key, rows]) => [key, summarizeReportedMetrics(rows)[metric]]));
-  let largest = 1;
-  for (const summary of values.values()) largest = Math.max(Math.abs(summary.value ?? 0), largest);
-  trend.replaceChildren(...periods.map(period => {
+  const points = periods.map(period => {
+    const storefronts = activeStores.map(store => ({ store, summary: values.get(period + store) }));
+    const positive = storefronts.reduce((sum, { summary }) => sum + Math.max(0, summary?.value ?? 0), 0);
+    const negative = storefronts.reduce((sum, { summary }) => sum - Math.min(0, summary?.value ?? 0), 0);
+    return { period, storefronts, positive, negative };
+  });
+  const negativeMax = Math.max(...points.map(point => point.negative));
+  const positiveMax = Math.max(...points.map(point => point.positive));
+  const scale = Math.max(1, negativeMax + positiveMax);
+  const percentage = value => (value / scale * 100) + '%';
+  trend.replaceChildren(...points.map(({ period, storefronts, positive, negative }) => {
     const row = el('div', undefined, 'trend-row');
     const date = el('time', byDay ? dayFormat.format(new Date(period + 'T00:00:00Z')) : monthLabel(period));
     date.dateTime = period;
-    const bars = el('div');
-    for (const store of selectedStore ? [selectedStore] : storeKeys) {
-      const summary = values.get(period + store);
-      const value = summary?.value ?? null;
-      const bar = el('div', undefined, 'bar-row ' + store);
-      const track = el('div', undefined, 'bar-track');
-      track.setAttribute('aria-hidden', 'true');
-      const fill = el('div', undefined, value < 0 ? 'bar-fill negative' : 'bar-fill');
-      fill.style.width = (Math.abs(value ?? 0) / largest * 100).toFixed(2) + '%';
-      track.append(fill);
-      const amount = renderMetric(el('output'), metric, summary);
-      const description = value === null ? 'unavailable' : formatted(metric, value);
-      const coverage = summary && isPartial(summary) ? ', partial' : '';
-      amount.setAttribute('aria-label', stores[store] + ', ' + description + coverage);
-      bar.title = amount.getAttribute('aria-label');
-      bar.append(track, amount);
-      bars.append(bar);
+    const track = el('span', undefined, 'bar-track');
+    track.setAttribute('aria-hidden', 'true');
+    if (negativeMax && positiveMax) {
+      track.classList.add('diverging');
+      track.style.setProperty('--zero', percentage(negativeMax));
     }
-    row.append(date, bars);
+    const fills = storefronts.filter(({ summary }) => summary?.value < 0)
+      .concat(storefronts.filter(({ summary }) => summary?.value > 0));
+    let offset = negativeMax - negative;
+    for (const { store, summary } of fills) {
+      const fill = el('span', undefined, 'bar-fill ' + store);
+      fill.classList.toggle('negative', summary.value < 0);
+      fill.style.insetInlineStart = percentage(offset);
+      fill.style.width = percentage(Math.abs(summary.value));
+      offset += Math.abs(summary.value);
+      track.append(fill);
+    }
+
+    const total = {
+      reported: storefronts.reduce((sum, { summary }) => sum + (summary?.reported ?? 0), 0),
+      total: storefronts.reduce((sum, { summary }) => sum + (summary?.total ?? 0), 0),
+    };
+    total.value = total.reported ? positive - negative : null;
+    const amount = renderMetric(el('span', undefined, 'trend-total'), metric, total);
+    const button = el('button', undefined, 'trend-bar');
+    button.type = 'button';
+    button.setAttribute('aria-label', `${date.textContent}, reported total ${total.value === null ? 'unavailable' : formatted(metric, total.value)}${isPartial(total) ? ', partial' : ''}`);
+    button.append(date, track, amount);
+
+    const detail = el('div', undefined, 'trend-tooltip');
+    detail.id = 'trend-tooltip-' + period;
+    detail.setAttribute('role', 'tooltip');
+    button.setAttribute('aria-describedby', detail.id);
+    for (const { store, summary } of storefronts) {
+      const line = el('div', undefined, 'trend-tooltip-line ' + store);
+      line.append(el('span', stores[store], 'trend-tooltip-store'), ' ', renderMetric(el('span'), metric, summary));
+      detail.append(line);
+    }
+    row.addEventListener('pointerleave', () => row.removeAttribute('data-dismissed'));
+    button.addEventListener('blur', () => row.removeAttribute('data-dismissed'));
+    row.append(button, detail);
     return row;
   }));
 }
@@ -481,6 +513,21 @@ async function save() {
 }
 
 for (const id of ['store', 'game', 'trend-metric']) $(id).addEventListener('change', render);
+document.addEventListener('click', event => {
+  const row = event.target.closest('.trend-bar')?.parentElement;
+  const open = $('trend').querySelector('[data-open]');
+  open?.removeAttribute('data-open');
+  if (!row) return;
+  row.toggleAttribute('data-open', row !== open);
+  row.toggleAttribute('data-dismissed', row === open);
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  for (const row of $('trend').querySelectorAll('.trend-row:is(:hover, :focus-within, [data-open])')) {
+    row.removeAttribute('data-open');
+    row.setAttribute('data-dismissed', '');
+  }
+});
 $('period').addEventListener('change', () => {
   if ($('period').value !== 'custom') {
     dateRange = null;
