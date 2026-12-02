@@ -212,7 +212,7 @@ const syncMessages = {
   queued: 'Sync queued. Scheduled checks run every five minutes.',
   running: 'Sync is in progress.',
   ready: 'Automatic sync is active.',
-  empty: 'Connected. No game earnings appeared in the latest Microsoft export.',
+  empty: 'Connected. Microsoft returned no game earnings in the latest check.',
   permission: 'The storefront denied access. Check its reporting permissions.',
   format: 'The storefront returned an unsupported report.',
   'too-large': 'The export exceeded the sync size limit.',

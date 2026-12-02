@@ -101,6 +101,7 @@ test('the built Worker protects sync, completes both cron flows and preserves st
         assert.equal(request.headers.get('Authorization'), 'Bearer test-access');
         if (request.method === 'POST') {
           assert.match(url.searchParams.get('$filter'), /^earningForDate ge \d{4}-\d{2}-01 and earningForDate le \d{4}-\d{2}-\d{2}$/);
+          if (exportCalls > 2) return Response.json({ value: [], nextLink: null, totalCount: 0 });
           return Response.json({ requestId: exportId, status: 'Queued' }, { status: 202 });
         }
         assert.ok(url.pathname.endsWith('/' + exportId));
@@ -167,5 +168,12 @@ test('the built Worker protects sync, completes both cron flows and preserves st
     const { credential } = await database.prepare("SELECT credential FROM sales_sync_state WHERE store='microsoft'").first();
     assert.ok(credential && !credential.includes('test-refresh'));
     assert.doesNotMatch(JSON.stringify(finished), /test-entra|test-access|test-refresh|fixture/);
+
+    assert.equal((await post('sync', { store: 'microsoft' })).status, 202);
+    assert.equal((await cron()).status, 200);
+    const empty = (await (await get('sync')).json()).microsoft;
+    assert.equal(empty.state, 'empty');
+    assert.ok(empty.lastSuccess);
+    assert.deepEqual((await (await get('reports')).json()).reports, reports);
   } finally { await runtime.dispose(); }
 });
