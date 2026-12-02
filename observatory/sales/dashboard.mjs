@@ -1,4 +1,4 @@
-import { countMetric, games, includesMonth, isSalesDay, mergeSalesReports, metricKeys, metrics, moneyScale, nameKey, salesInRange, stores, summarizeReportedMetrics, sumMetrics } from './model.mjs';
+import { countMetric, games, includesMonth, isSalesDay, mergeSalesReports, metricKeys, metrics, moneyScale, nameKey, refundShare, salesInRange, stores, summarizeReportedMetrics, sumMetrics } from './model.mjs';
 import { parseReport, reportWithMapping } from './report.mjs';
 import { initReleaseCalendar } from './calendar.mjs';
 
@@ -6,6 +6,7 @@ const $ = id => document.getElementById(id);
 const api = '/observatory/sales/api/reports';
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const copies = new Intl.NumberFormat('en-US');
+const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 2 });
 const monthFormat = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const dateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const syncDateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
@@ -247,6 +248,16 @@ function render() {
   const rows = sales.flatMap(report => report.rows.map(row => ({ ...row, store: report.store })));
   const totals = summarizeReportedMetrics(rows);
   for (const key of metricKeys) renderMetric($(key), key, totals[key]);
+  const shareLine = $('refund-share');
+  if (shareLine) {
+    const share = refundShare(rows);
+    shareLine.hidden = !share;
+    if (share) {
+      const scope = share.partial ? 'of covered gross sales' : 'of gross sales';
+      shareLine.replaceChildren(el('strong', percent.format(share.value)), ' ' + scope);
+      shareLine.title = `${formatted('refunds', share.refunds)} in refunds and chargebacks divided by ${formatted('gross', share.gross)} in gross sales from entries with both figures.`;
+    }
+  }
   const coverage = sales.length ? 'Partial totals include only the reports that supplied a figure. A dash means no figure is available.' : 'Import a monthly sales report or connect a storefront to get started.';
   const rangeCoverage = 'Date ranges use daily figures for partial months. Older monthly statements are included when the whole month is selected.';
   const message = dateRange ? (rows.length ? rangeCoverage + ' ' + coverage : 'No daily or complete monthly reports match the selected dates.') : coverage;

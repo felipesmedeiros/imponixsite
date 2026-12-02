@@ -4,7 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { parseReport, reportWithMapping } from '../observatory/sales/report.mjs';
-import { isSalesDay, mergeSalesReports, salesInRange, summarizeReportedMetrics, sumMetrics } from '../observatory/sales/model.mjs';
+import { isSalesDay, mergeSalesReports, refundShare, salesInRange, summarizeReportedMetrics, sumMetrics } from '../observatory/sales/model.mjs';
 
 const steam = [
   'report_month,product_id,product_name,paid_units,gross_sales_usd,refunds_usd,publisher_earnings_usd',
@@ -63,6 +63,14 @@ test('reported dashboard totals retain partial figures, confirmed zeroes and ent
   assert.deepEqual(summary.refunds, { value: 0, reported: 1, total: 3 });
   assert.deepEqual(summary.net, { value: null, reported: 0, total: 3 });
   assert.equal(sumMetrics(rows).earnings, null);
+});
+
+test('refund percentage compares entries with both figures and keeps confirmed zeroes', () => {
+  const rows = [{ gross: 100_000, refunds: 20_000 }, { gross: 100_000, refunds: 0 },
+    { gross: 0, refunds: 10_000 }, { gross: 600_000, refunds: null }, { refunds: 50_000 }];
+  assert.deepEqual(refundShare(rows), { value: 0.15, gross: 200_000, refunds: 30_000, partial: true });
+  assert.deepEqual(refundShare([rows[1]]), { value: 0, gross: 100_000, refunds: 0, partial: false });
+  assert.equal(refundShare([rows[2], rows[3]]), null);
 });
 
 test('custom dates include both endpoints and never count a daily row again inside a complete statement month', () => {

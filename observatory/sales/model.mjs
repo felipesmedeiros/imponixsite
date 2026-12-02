@@ -67,6 +67,14 @@ export function summarizeReportedMetrics(rows) {
   }));
 }
 
+export function refundShare(rows) {
+  const paired = rows.filter(row => row.gross != null && row.refunds != null);
+  const gross = paired.reduce((sum, row) => sum + row.gross, 0);
+  if (gross === 0) return null;
+  const refunds = paired.reduce((sum, row) => sum + row.refunds, 0);
+  return { value: refunds / gross, gross, refunds, partial: paired.length < rows.length };
+}
+
 export function groupByGame(products, gameFor = product => product.game) {
   const groups = new Map();
   for (const product of products) {
