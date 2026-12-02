@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { Miniflare } from 'miniflare';
+import { parseReport, reportWithMapping } from '../observatory/sales/report.mjs';
+import { sumMetrics } from '../observatory/sales/model.mjs';
+
+const steam = [
+  'report_month,product_id,product_name,paid_units,gross_sales_usd,refunds_usd,publisher_earnings_usd',
+  '2026-11,3463400,"Steam title, Deluxe",12,"$1,006.25",15.25,649.54',
+  '2026-11,2613120,Veil of Shadows,0,0,0,0',
+].join('\r\n');
+
+const microsoft = [
+  'earningId,earningAmountUSD,productId,productName,productType,parentProductId,parentProductName,transactionDate,transactionId,transactionType,transactionAmountUSD,quantity,programName',
+  'E1,14,store-game,Game Store Chronicle,Game,,,2026-11-02T00:00:00Z,T1,Purchase,20,2,Store',
+  'E2,1,store-game,Game Store Chronicle,Game,,,2026-11-02T00:00:00Z,T1,Purchase,20,2,Store',
+  'E2,1,store-game,Game Store Chronicle,Game,,,2026-11-02T00:00:00Z,T1,Purchase,20,2,Store',
+  'E3,-7,store-game,Game Store Chronicle,Game,,,2026-11-09T00:00:00Z,T2,Refund,-10,-1,Store',
+  'E4,3.5,store-addon,Soundtrack,Add-on,store-game,Game Store Chronicle,2026-11-15T00:00:00Z,T3,Purchase,5,1,Store',
+  'E5,17,store-game,Game Store Chronicle,Game,,,2026-11-16T00:00:00Z,T4,Purchase,20,1,Game Pass',
+].join('\n');
+
+const month = '2026-11';
+function fromCsv(contents, store) {
+  return reportWithMapping({ kind: 'sales', store, month, revision: 0, ...parseReport(contents, store, month, 'sales') });
+}
+
+test('monthly imports match games across storefronts and count distinct Microsoft purchases', () => {
+  const valve = fromCsv(steam, 'steam');
+  const ms = fromCsv(microsoft, 'microsoft');
+  assert.deepEqual(valve.rows[0], { game: 'Game Store Chronicle', units: 12, gross: 10062500, refunds: 152500, earnings: 6495400 });
+  assert.deepEqual(ms.rows, [{ game: 'Game Store Chronicle', units: 2, gross: 250000, refunds: 100000, earnings: 285000 }]);
+  assert.deepEqual(sumMetrics([...valve.rows, ...ms.rows]), { units: 14, gross: 10312500, refunds: 252500, earnings: 6780400 });
+  assert.throws(() => parseReport(steam, 'steam', '2026-10', 'sales'), /outside 2026-10/);
+  assert.throws(() => fromCsv(steam.replace('649.54', '649.54949'), 'steam'), /invalid number/i);
+  assert.throws(() => fromCsv(microsoft.replace('T1,Purchase,20,2,Store', 'T1,Purchase,30,2,Store'), 'microsoft'), /conflicting amounts/);
+});
+
+test('TSV imports retain unknown inputs and confirmed zeroes as distinct figures', () => {
+  const report = fromCsv('product_name\tpaid_units\tgross_sales_usd\trefunds_usd\tpublisher_earnings_usd\r\nNew Game\t3\t14.50\t0\t\r\n', 'steam');
+  assert.deepEqual(report.rows, [{ game: 'New Game', units: 3, gross: 145000, refunds: 0, earnings: null }]);
+  assert.deepEqual(parseReport('report_month,payout_usd\n2026-11,911.1325\n', 'steam', month, 'payout'), { payout: 9111325 });
+});
+
+test('built Worker serves private sales, isolates D1 data and safely handles repeated or concurrent imports', async () => {
+  const build = resolve(import.meta.dirname, '..', 'dist', 'server');
+  const config = JSON.parse(await readFile(resolve(build, 'wrangler.json'), 'utf8'));
+  const paths = (await readdir(build, { recursive: true })).filter(path => path.endsWith('.js'))
+    .sort((a, b) => a === 'index.js' ? -1 : b === 'index.js' ? 1 : a.localeCompare(b));
+  const runtime = new Miniflare({
+    modules: paths.map(path => ({ type: 'ESModule', path: resolve(build, path) })),
+    compatibilityDate: config.compatibility_date, compatibilityFlags: config.compatibility_flags,
+    bindings: { OBSERVATORY_LOCAL_DEV: '1' }, d1Databases: { OBSERVATORY_DB: 'sales-regression' }, d1Persist: false,
+  });
+  const base = 'http://localhost';
+  const page = '/observatory/sales/';
+  const api = page + 'api/reports';
+  const get = path => runtime.dispatchFetch(base + path);
+  const submit = (report, origin = base) => runtime.dispatchFetch(base + api, {
+    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(report),
+  });
+  try {
+    for (const path of [page, page + 'model.mjs', api]) {
+      const response = await runtime.dispatchFetch('https://imponix.com' + path);
+      assert.equal(response.status, 401);
+      assert.match(response.headers.get('Cache-Control'), /no-store/);
+    }
+    assert.match(await (await get(page)).text(), /Game sales/);
+    assert.match(await (await get('/observatory/')).text(), /href="\/observatory\/sales\/"/);
+    assert.match((await get(page + 'report.mjs')).headers.get('Content-Type'), /javascript/);
+    assert.deepEqual(await (await get(api)).json(), { reports: [] });
+    const valve = fromCsv(steam, 'steam');
+    assert.equal((await submit(valve, 'https://example.com')).status, 403);
+    assert.equal((await submit({ ...valve, rows: [] })).status, 400);
+    assert.equal((await submit(valve)).status, 201);
+    assert.equal((await (await submit(valve)).json()).unchanged, true);
+    const amended = { ...valve, revision: 1, rows: valve.rows.map(row => ({ ...row, units: row.units + 1 })) };
+    const competing = { ...amended, rows: valve.rows.map(row => ({ ...row, units: row.units + 2 })) };
+    assert.deepEqual((await Promise.all([submit(amended), submit(competing)])).map(response => response.status).sort(), [200, 409]);
+    assert.equal((await submit(fromCsv(microsoft, 'microsoft'))).status, 201);
+    assert.equal((await submit({ kind: 'payout', store: 'steam', month, revision: 0, payout: 1e6 })).status, 201);
+    const { reports } = await (await get(api)).json();
+    assert.equal(reports.length, 3);
+    assert.equal(reports.find(report => report.kind === 'payout').payout, 1e6);
+    assert.equal(reports.find(report => report.kind === 'sales' && report.store === 'steam').revision, 2);
+    const db = await runtime.getD1Database('OBSERVATORY_DB');
+    const { results } = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'observatory_%'").all();
+    assert.deepEqual(results, [], 'The sales feature does not create or modify Observatory history tables.');
+  } finally { await runtime.dispose(); }
+});

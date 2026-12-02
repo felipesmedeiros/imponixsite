@@ -1,0 +1,207 @@
+import { groupByGame, isMonth, matchingGame, moneyScale, nameKey, sumMetrics, validateReport } from './model.mjs';
+
+const normalize = value => value.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+function csvRows(input) {
+  const source = input.replace(/^\uFEFF/, '').replace(/^(?:[ ]*\r?\n)+/, '');
+  const header = source.split(/[\r\n]/, 1)[0];
+  const separator = header.includes('\t') ? '\t' : ',';
+  const rows = [];
+  let fields = [], field = '', quoted = false, closed = false;
+  for (let i = 0; i < source.length; i++) {
+    const char = source[i];
+    if (quoted) {
+      if (char === '"' && source[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else if (char === '"') {
+        quoted = false;
+        closed = true;
+      } else field += char;
+    } else if (char === separator || ['\r', '\n'].includes(char)) {
+      fields.push(field.trim());
+      field = '';
+      closed = false;
+      if (char !== separator) {
+        if (char === '\r' && source[i + 1] === '\n') i++;
+        rows.push(fields);
+        fields = [];
+      }
+    } else if (char === '"' && !closed && !field.trim()) {
+      field = '';
+      quoted = true;
+    } else {
+      if (char === '"' || (closed && char.trim())) throw new Error('The file contains an incorrectly quoted field.');
+      field += char;
+    }
+  }
+  if (quoted) throw new Error('The file contains an unclosed quote.');
+  rows.push([...fields, field.trim()]);
+  return rows.filter(row => row.some(Boolean));
+}
+
+function columnsFrom(input) {
+  const [row = [], ...data] = csvRows(input);
+  const columns = row.map(normalize);
+  const meaningful = columns.filter(Boolean);
+  if (new Set(meaningful).size !== meaningful.length) throw new Error('The file contains repeated column names.');
+  if (!data.length) throw new Error('The file contains no report rows.');
+  const find = (...names) => names.map(normalize).find(name => columns.includes(name));
+  return {
+    find,
+    data: data.map((row, index) => {
+      if (row.length !== columns.length) throw new Error('CSV row ' + (index + 2) + ' has the wrong number of columns.');
+      return Object.fromEntries(columns.map((name, i) => [name, row[i]]));
+    }),
+  };
+}
+
+function number(value, label, integer = false) {
+  if (value == null || value === '') return null;
+  const clean = value.replace(/(^[-+]?)(?:US\$|\$)/i, '$1')
+    .replace(/^\(([^()]+)\)$/, '-$1')
+    .replace(/(^[-+]?)(?:US\$|\$)/i, '$1');
+  const pattern = integer ? /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)$/ : /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,4})?$/;
+  if (!pattern.test(clean)) throw new Error('Invalid number in ' + label + '.');
+  const result = Math.round(Number(clean.replaceAll(',', '')) * (integer ? 1 : moneyScale));
+  if (!Number.isSafeInteger(result) || Math.abs(result) > (integer ? 1e9 : 1e12)) throw new Error('Number is too large in ' + label + '.');
+  return result === 0 ? 0 : result;
+}
+
+function dateMonth(raw) {
+  const iso = /^(\d{4})[-/](\d{1,2})(?:$|[-/])/.exec(raw);
+  const us = /^(\d{1,2})\/\d{1,2}\/(\d{4})(?:$|\s)/.exec(raw);
+  const month = iso ? iso[1] + '-' + iso[2].padStart(2, '0') : us && us[2] + '-' + us[1].padStart(2, '0');
+  if (!isMonth(month)) throw new Error('Use ISO dates or U.S. month/day/year dates in the report.');
+  return month;
+}
+
+function checkMonth(raw, month) {
+  if (raw && dateMonth(raw) !== month) throw new Error('A row has a date outside ' + month + '. Export one full month at a time.');
+}
+
+function safeName(name) {
+  return name.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function product(store, id, name, amounts) {
+  name = safeName(name || id);
+  if (!nameKey(name)) throw new Error('Every sales row needs a game title or product ID.');
+  const key = id || nameKey(name);
+  return { key, name, game: matchingGame(store, id, name) || name, ...amounts };
+}
+
+function summarizeProducts(products) {
+  const groups = new Map();
+  for (const product of products) {
+    if (!groups.has(product.key)) groups.set(product.key, []);
+    groups.get(product.key).push(product);
+  }
+  return [...groups.values()].map(rows => ({
+    key: rows[0].key, name: rows[0].name, game: rows[0].game, ...sumMetrics(rows),
+  })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function monthlyProducts(columns, store, month) {
+  const { find, data } = columns;
+  const id = find('primary_appid', 'appid', 'product_id');
+  const name = find('product_name', 'app_name', 'game');
+  const date = find('report_month', 'month', 'date');
+  const fields = {
+    units: find('paid_units', 'gross_units_sold'),
+    gross: find('gross_sales_usd', 'gross_steam_sales_usd'),
+    refunds: find('refunds_usd', 'gross_returns_usd', 'gross_steam_returns_usd'),
+    earnings: find('publisher_earnings_usd', 'revenue_share_usd'),
+  };
+  if ((!id && !name) || !Object.values(fields).some(Boolean)) {
+    throw new Error('The file does not match the monthly sales template. Use the template to copy in figures from the storefront report.');
+  }
+  return data.flatMap(row => {
+    checkMonth(row[date], month);
+    if (normalize(row.packagesaletype || '') === 'retail') return [];
+    const amounts = Object.fromEntries(Object.entries(fields).map(([key, column]) => [key, number(row[column], column, key === 'units')]));
+    if (amounts.refunds !== null) amounts.refunds = Math.abs(amounts.refunds);
+    if (fields.units === 'grossunitssold') {
+      if (amounts.gross === null) amounts.units = null;
+      if (amounts.gross === 0 || normalize(row.lineitemtype || '') === 'microtxn') amounts.units = 0;
+    }
+    return [product(store, row[id], row[name], amounts)];
+  });
+}
+
+function microsoftProducts(columns, month) {
+  const { find, data } = columns;
+  const required = ['earningId', 'earningAmountUSD', 'productId', 'productName', 'productType', 'transactionDate',
+    'transactionId', 'transactionType', 'transactionAmountUSD', 'quantity'];
+  if (required.some(column => !find(column))) throw new Error('This file is missing fields from Microsoft Earnings → Store.');
+  const earnings = new Map(), transactions = new Map();
+  const rows = [];
+  for (const row of data) {
+    if (!row.earningid) throw new Error('Every Microsoft earning row needs an earningId.');
+    const id = row.parentproductid || row.productid;
+    const name = row.parentproductname || row.productname;
+    const date = row.transactiondate || row.earningdate;
+    if (!date) throw new Error('Every Microsoft row needs a transaction or earning date.');
+    if (dateMonth(date) !== month) continue;
+    const earningsAmount = number(row.earningamountusd, 'earningAmountUSD');
+    if (earningsAmount === null) throw new Error('An earningAmountUSD is missing.');
+    const txAmount = number(row.transactionamountusd, 'transactionAmountUSD');
+    const transaction = normalize(row.transactiontype || '');
+    const isGame = normalize(row.producttype) === 'game';
+    const isSubscription = /game\s*pass/i.test(row.programname || '');
+    const earningMatch = JSON.stringify([id, name, earningsAmount, row.transactionid, transaction, txAmount, row.quantity, isGame, isSubscription]);
+    if (earnings.has(row.earningid)) {
+      if (earnings.get(row.earningid) !== earningMatch) throw new Error('The report contains conflicting rows for an earning ID.');
+      continue;
+    }
+    earnings.set(row.earningid, earningMatch);
+    const amounts = { units: 0, gross: 0, refunds: 0, earnings: earningsAmount };
+    if (!isSubscription && ['purchase', 'refund', 'chargeback'].includes(transaction)) {
+      if (!row.transactionid || txAmount === null) throw new Error('A purchase or refund is missing its transaction ID or USD amount.');
+      const quantity = number(row.quantity, 'quantity', true);
+      const txKey = JSON.stringify([row.transactionid, row.productid, transaction]);
+      const txMatch = JSON.stringify([id, txAmount, quantity, isGame]);
+      if (transactions.has(txKey)) {
+        if (transactions.get(txKey) !== txMatch) throw new Error('The report contains conflicting amounts for a transaction.');
+      } else {
+        transactions.set(txKey, txMatch);
+        if (transaction === 'purchase') {
+          if (txAmount < 0 || quantity < 0) throw new Error('A purchase contains a negative amount or quantity.');
+          amounts.gross = txAmount;
+          if (isGame && txAmount > 0) amounts.units = quantity;
+        } else amounts.refunds = Math.abs(txAmount);
+      }
+    } else if (!isSubscription && txAmount && !['reversal', 'adjustment'].includes(transaction)) {
+      throw new Error('The report contains an unrecognized transaction type. Use the monthly sales template for this export.');
+    }
+    rows.push(product('microsoft', id, name, amounts));
+  }
+  return rows;
+}
+
+export function parseReport(text, store, month, kind) {
+  if (!isMonth(month)) throw new Error('Choose the month covered by the report.');
+  const columns = columnsFrom(text);
+  if (kind === 'payout') {
+    const amount = columns.find('payout_usd');
+    if (!amount || columns.data.length !== 1) throw new Error('The payout CSV needs one row with a payout_usd column.');
+    const row = columns.data[0];
+    checkMonth(row[columns.find('report_month', 'month')], month);
+    const payout = number(row[amount], 'payout_usd');
+    if (payout === null) throw new Error('Enter a payout amount in USD.');
+    return { payout };
+  }
+  const rows = store === 'microsoft' && columns.find('earningId')
+    ? microsoftProducts(columns, month)
+    : monthlyProducts(columns, store, month);
+  if (!rows.length) throw new Error('The report contains no sales rows for ' + month + '.');
+  const products = summarizeProducts(rows);
+  if (products.length > 250) throw new Error('The report has more than 250 products. Summarize it by game in the template first.');
+  return { products };
+}
+
+export function reportWithMapping(draft, gameFor) {
+  const { products, ...report } = draft;
+  if (products) report.rows = groupByGame(products, gameFor);
+  return validateReport(report);
+}

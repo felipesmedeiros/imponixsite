@@ -3,6 +3,7 @@ import accessConfig from './access.json' with { type: 'json' };
 import { verifyAccess } from './auth.mjs';
 import { catalogFor } from './catalogs.mjs';
 import { HistoryStore, downloadChunk } from './store.mjs';
+import { handleSalesReports } from './sales/handler.mjs';
 
 const headers = { 'Cache-Control': 'private, no-store, max-age=0', 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Vary': 'Cookie, Cf-Access-Jwt-Assertion', 'Content-Security-Policy': "frame-ancestors 'self'" };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8' } });
@@ -69,6 +70,8 @@ export async function handleObservatory(request, env, { authorize, config = acce
   if (request.method === 'POST' && request.headers.get('Origin') !== url.origin) return json({ error: 'Same-origin requests are required.' }, 403);
   const path = url.pathname;
   if (path === '/observatory') return new Response(null, { status: 308, headers: { ...headers, Location: '/observatory/' } });
+  if (path === '/observatory/sales') return new Response(null, { status: 308, headers: { ...headers, Location: '/observatory/sales/' } });
+  if (path === '/observatory/sales/api/reports') return handleSalesReports(request, env.OBSERVATORY_DB, json, readJson);
   if (path === '/observatory/' || !path.includes('/api/')) {
     if (!['GET', 'HEAD'].includes(request.method)) return json({ error: 'Method not allowed.' }, 405);
     const key = path === '/observatory/' ? '/observatory/hub.html' : path.endsWith('/') ? path + 'index.html' : path;

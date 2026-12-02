@@ -3,7 +3,7 @@ import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { resolve, extname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.otf': 'font/otf', '.svg': 'image/svg+xml' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.otf': 'font/otf', '.svg': 'image/svg+xml' };
 export async function buildObservatories() {
   const assets = {};
   for (const slug of ['gsc', 'noema', 'photoncytosis']) {
@@ -25,7 +25,7 @@ export async function buildObservatories() {
     }
     await collect(outDir);
   }
-  for (const name of ['hub.html', 'hub.css', 'bridge.js']) {
+  for (const name of ['hub.html', 'hub.css', 'bridge.js', 'sales/index.html', 'sales/dashboard.css', 'sales/dashboard.mjs', 'sales/report.mjs', 'sales/model.mjs']) {
     const bytes = await readFile(resolve(root, 'observatory', name));
     assets[`/observatory/${name}`] = [types[extname(name)], bytes.toString('base64')];
   }

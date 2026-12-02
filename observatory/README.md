@@ -80,3 +80,27 @@ or deployment; the existing production D1 histories and archives must remain.
 Source synchronization reads the canonical game tools and copies only their
 application code/assets, excluding `.data`. Cloud copy/API-path adaptations
 belong in `scripts/sync-observatories.mjs` so later updates retain them.
+
+## Studio sales
+
+Open /observatory/sales/ through the same Cloudflare Access application.
+Sales reports are stored in a separate table in the Observatory D1 binding.
+The first valid import creates the table. The Worker never stores the raw
+report, earning IDs or transaction IDs.
+
+- Import one complete calendar month per storefront. Steam uses the downloadable
+  sales template with figures from Steamworks. Microsoft accepts the documented
+  [Earnings → Store CSV](https://learn.microsoft.com/en-us/partner-center/earnings/earnings-store)
+  or the same template. A Microsoft export can cover several months. The
+  import uses transactions for the selected month. Rows with only an
+  earning date use the earning month.
+- Enter only paid base-game copies in the template. Use USD throughout and the
+  publisher's share for earnings. Leave unavailable amounts blank and enter
+  zero when the report confirms zero. The Microsoft parser uses paid Game
+  purchases for copy counts and includes eligible add-on sales in cash totals.
+- Review the product-to-game mapping and totals before saving. A new upload
+  replaces the existing report of the same type, storefront and month only after
+  confirmation. Reimporting identical figures has no effect.
+- Payouts use the separate template. Enter the total paid to the studio in USD
+  for that storefront and payment month. Payouts and reported earnings are
+  independent figures.

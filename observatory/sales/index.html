@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="theme-color" content="#141822">
+  <title>Sales · Imponix Observatory</title>
+  <link rel="stylesheet" href="/observatory/sales/dashboard.css">
+  <script type="module" src="/observatory/sales/dashboard.mjs"></script>
+</head>
+<body>
+  <main>
+    <header class="site-header">
+      <a class="wordmark" href="/observatory/">IMPONIX <span>Observatory</span></a>
+      <a class="quiet-link" href="/cdn-cgi/access/logout">Sign out</a>
+    </header>
+
+    <section class="intro" aria-labelledby="title">
+      <div>
+        <p class="section-label">Studio performance</p>
+        <h1 id="title">Game sales<span>.</span></h1>
+        <p>Steam and Xbox / Microsoft Store, together by game and month.</p>
+      </div>
+      <button class="primary" id="import-open" type="button" disabled>Import report</button>
+    </section>
+
+    <section class="filters" aria-label="Sales filters">
+      <label>Period<select id="period"><option value="">All imported months</option></select></label>
+      <label>Storefront<select id="store"><option value="">All storefronts</option><option value="steam">Steam</option><option value="microsoft">Xbox / Microsoft Store</option></select></label>
+      <label>Game<select id="game"><option value="">All games</option></select></label>
+    </section>
+    <p id="notice" class="notice" role="status">Loading reports…</p>
+
+    <section class="summary" aria-label="Sales totals">
+      <div class="metric"><h2>Paid copies</h2><output id="units">—</output></div>
+      <div class="metric"><h2>Gross sales</h2><output id="gross">—</output></div>
+      <div class="metric"><h2>Refunds &amp; chargebacks</h2><output id="refunds">—</output></div>
+      <div class="metric emphasized"><h2>Publisher earnings</h2><output id="earnings">—</output></div>
+    </section>
+
+    <section class="panel" aria-labelledby="trend-title">
+      <div class="panel-heading">
+        <div><h2 id="trend-title">Gross sales by month</h2><p>Reported sales before refunds, in USD.</p></div>
+        <ul class="legend" aria-label="Storefront legend"><li class="steam">Steam</li><li class="microsoft">Xbox / Microsoft Store</li></ul>
+      </div>
+      <div id="trend"><p class="empty">Import a sales report to see the monthly trend.</p></div>
+    </section>
+
+    <div class="details">
+      <section class="panel" aria-labelledby="breakdown-title">
+        <div class="panel-heading">
+          <div><h2 id="breakdown-title">Sales by game</h2><p>Select a game to see its storefront breakdown.</p></div>
+        </div>
+        <div class="table-scroll">
+          <table aria-label="Sales breakdown">
+            <thead><tr><th id="breakdown-label" scope="col">Game</th><th scope="col">Paid copies</th><th scope="col">Gross sales</th><th scope="col">Refunds</th><th scope="col">Earnings</th></tr></thead>
+            <tbody id="breakdown"><tr><td class="empty" colspan="5">No sales reports imported.</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="panel" aria-labelledby="payout-title">
+        <div class="panel-heading">
+          <div><h2 id="payout-title">Store payouts</h2><p>Amounts paid to the studio, by payment month and storefront.</p></div>
+        </div>
+        <div class="table-scroll">
+          <table aria-label="Store payouts">
+            <thead><tr><th scope="col">Payment month</th><th scope="col">Storefront</th><th scope="col">Paid</th></tr></thead>
+            <tbody id="payouts"><tr><td class="empty" colspan="3">No payout reports imported.</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <section class="sources" aria-labelledby="sources-title">
+      <h2 id="sources-title">Report coverage</h2>
+      <div id="sources" class="source-grid"></div>
+    </section>
+  </main>
+
+  <dialog id="import-dialog" aria-labelledby="import-title">
+    <div class="dialog-inner">
+      <header class="dialog-header">
+        <h2 id="import-title">Import a monthly report</h2>
+        <button type="button" id="import-close" class="secondary">Close</button>
+      </header>
+      <form id="import-form">
+        <div class="import-fields">
+          <label>Storefront<select id="import-store"><option value="steam">Steam</option><option value="microsoft">Xbox / Microsoft Store</option></select></label>
+          <label>Report type<select id="import-kind"><option value="sales">Sales &amp; earnings</option><option value="payout">Payout</option></select></label>
+          <label>Report month<input id="import-month" type="month" min="2000-01" max="2099-12" placeholder="YYYY-MM" required></label>
+        </div>
+        <p id="import-help" class="import-help"></p>
+        <div class="import-links">
+          <a id="store-reports" target="_blank" rel="noopener noreferrer">Open storefront reports</a>
+          <a id="template" download>Download CSV template</a>
+        </div>
+        <label class="file-field">CSV or TSV report<input type="file" id="import-file" accept=".csv,.tsv,text/csv,text/tab-separated-values" required></label>
+        <p class="fine-print">Include all sales for the selected month. The file stays in your browser. Only the figures in the preview are saved.</p>
+        <button class="secondary" type="submit">Review import</button>
+      </form>
+      <section id="import-preview" aria-labelledby="preview-title" hidden>
+        <h3 id="preview-title">Review figures</h3>
+        <p id="replace-notice" class="replace-notice" hidden></p>
+        <div id="preview-body" class="table-scroll"></div>
+        <p id="preview-total" class="preview-total"></p>
+        <button class="primary" type="button" id="import-save">Save report</button>
+      </section>
+      <p id="import-status" role="status" class="notice"></p>
+    </div>
+  </dialog>
+</body>
+</html>
