@@ -131,14 +131,32 @@ async function syncAcquisitions(db, config, now, fetcher, mode, payload, reportI
   const recentFrom = new Date(requestedAt - 2 * oneDay).toISOString().slice(0, 10);
   const recentThrough = new Date(requestedAt).toISOString().slice(0, 10);
   const { daily, hourlyGames } = await mergeAcquisitions(db, incoming, months, mode, recentFrom, recentThrough, payload.hourlyGames);
+  const chartChecks = preserveChartChecks(daily, incoming, payload.chartChecks ?? [], now,
+    day => mode === 'daily' || (day >= recentFrom && day <= recentThrough));
   const days = Object.entries(daily);
   const reports = Object.fromEntries(months.flatMap(month => {
     const rows = days.filter(([day]) => day.startsWith(month)).flatMap(([, entries]) => entries);
     return rows.length ? [[month, groupByGame(rows)]] : [];
   }));
   if (mode === 'daily' || !payload.nextHistoryAt) payload.nextHistoryAt = now + oneDay;
-  return { payload: { ...payload, hourlyGames }, reports, daily, complete: true, state: days.length ? 'ready' : 'empty',
+  return { payload: { ...payload, hourlyGames, chartChecks }, reports, daily, complete: true, state: days.length ? 'ready' : 'empty',
     nextAt: now + (mode === 'daily' ? fiveMinutes : refreshInterval) };
+}
+
+// A verified chart snapshot can bridge a lagging export until the API catches up.
+function preserveChartChecks(daily, incoming, checks, now, covered) {
+  return checks.filter(({ day, game, units, gross, expiresAt }) => {
+    if (now >= expiresAt) return false;
+    const key = nameKey(game);
+    const exported = covered(day) && incoming[day]?.find(row => nameKey(row.game) === key);
+    const caughtUp = exported && exported.units !== null && exported.gross !== null
+      && exported.units >= units && exported.gross >= gross;
+    const rows = daily[day] ?? [];
+    const index = rows.findIndex(row => nameKey(row.game) === key);
+    const verified = caughtUp ? exported : { ...rows[index], game, units, gross };
+    daily[day] = index === -1 ? [...rows, verified] : rows.map((row, i) => i === index ? verified : row);
+    return !caughtUp;
+  });
 }
 
 async function mergeAcquisitions(db, incoming, months, mode, from, to, savedHourlyGames = {}) {
