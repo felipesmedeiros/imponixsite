@@ -63,7 +63,7 @@ select { appearance: none; padding-right: 33px; background-image: linear-gradien
 .metric output { display: block; white-space: nowrap; font-size: min(2.1rem, calc(156cqi / var(--amount-length, 9))); letter-spacing: -.045em; font-weight: 750; font-variant-numeric: tabular-nums; }
 .metric-rate { margin: 7px 0 0; color: var(--muted); font-size: .8125rem; line-height: 1.35; }
 .metric-rate strong { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.partial-amount { display: block; margin-top: 2px; color: #ffd59f; font-size: .7rem; font-weight: 600; letter-spacing: normal; }
+.partial-amount { margin-inline-start: .18em; color: #ffd59f; font-size: .7rem; font-weight: 650; letter-spacing: normal; }
 .panel { padding: 22px; }
 .panel-heading { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 19px; }
 .panel h2, .sources h2, .dialog-header h2 { margin: 0; font-size: 1.125rem; letter-spacing: -.02em; }

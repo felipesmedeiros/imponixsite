@@ -41,10 +41,11 @@ function isPartial(metric) {
 
 function renderMetric(element, key, metric) {
   const value = formatted(key, metric?.value);
+  const partial = metric && isPartial(metric);
   element.textContent = value;
-  if (element.matches('.metric output')) element.style.setProperty('--amount-length', value.length);
-  if (metric && isPartial(metric)) {
-    const coverage = el('span', 'Partial', 'partial-amount');
+  if (element.matches('.metric output')) element.style.setProperty('--amount-length', value.length + (partial ? 1 : 0));
+  if (partial) {
+    const coverage = el('sup', '*', 'partial-amount');
     coverage.title = `Reported in ${metric.reported} of ${metric.total} entries`;
     coverage.setAttribute('aria-label', `Partial. ${coverage.title}.`);
     element.append(coverage);
@@ -258,7 +259,7 @@ function render() {
       shareLine.title = `${formatted('refunds', share.refunds)} in refunds and chargebacks divided by ${formatted('gross', share.gross)} in gross sales from entries with both figures.`;
     }
   }
-  const coverage = sales.length ? 'Partial totals include only the reports that supplied a figure. A dash means no figure is available.' : 'Import a monthly sales report or connect a storefront to get started.';
+  const coverage = sales.length ? '* Totals include only the entries that reported a figure. A dash means no figure is available.' : 'Import a monthly sales report or connect a storefront to get started.';
   const rangeCoverage = 'Date ranges use daily figures for partial months. Older monthly statements are included when the whole month is selected.';
   const message = dateRange ? (rows.length ? rangeCoverage + ' ' + coverage : 'No daily or complete monthly reports match the selected dates.') : coverage;
   status('notice', dateRange || rows.length || !reports.length ? message : 'No sales reports match the selected filters.');
