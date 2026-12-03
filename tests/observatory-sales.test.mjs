@@ -221,6 +221,7 @@ test('built Worker serves private sales, isolates D1 data and safely handles rep
     assert.match(html, /Imponix earnings/);
     assert.match(html, /id="release-calendar"/);
     assert.match(html, /id="trend-group"/);
+    assert.match(html, /<select id="trend-metric">[^\n]*<option value="units">Paid copies<\/option>/);
     assert.match((await get(page + 'calendar.mjs')).headers.get('Content-Type'), /javascript/);
     assert.match(await (await get('/observatory/')).text(), /href="\/observatory\/sales\/"/);
     assert.match((await get(page + 'report.mjs')).headers.get('Content-Type'), /javascript/);

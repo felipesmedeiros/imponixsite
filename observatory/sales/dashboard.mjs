@@ -14,6 +14,11 @@ const dayFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numer
 const monthLabel = value => monthFormat.format(new Date(value + '-01T00:00:00Z'));
 const formatted = (key, value) => value == null ? '—' : countMetric(key) ? copies.format(value) : money.format(value / moneyScale);
 const dashboardMetrics = ['net', 'earnings', 'units', 'netUnits', 'refunds'];
+const trendMeasures = {
+  net: { title: 'Sales', description: 'Net sales before storefront fees, in USD.' },
+  earnings: { title: 'Earnings', description: 'Imponix’s share after storefront fees, in USD.' },
+  units: { title: 'Paid copies', description: 'Paid copies reported by each storefront.' },
+};
 const storeKeys = Object.keys(stores);
 const syncKeys = [...storeKeys, 'microsoft-insights'];
 const dialog = $('import-dialog');
@@ -87,13 +92,37 @@ function populateFilters() {
   game.value = catalog.some(([key]) => key === chosenGame) ? chosenGame : '';
 }
 
+function trendTotal(summaries) {
+  const total = { value: null, reported: 0, total: 0, estimated: false, partial: false };
+  for (const summary of summaries) {
+    if (!summary) continue;
+    if (summary.value != null) total.value = (total.value ?? 0) + summary.value;
+    total.reported += summary.reported;
+    total.total += summary.total;
+    total.estimated ||= Boolean(summary.estimated);
+    total.partial ||= Boolean(summary.partial);
+  }
+  return total;
+}
+
+function renderTrendAmounts(metric, summary, count) {
+  const amounts = el('span', undefined, 'trend-values');
+  amounts.append(renderMetric(el('span'), metric, summary));
+  if (metric !== 'units' && count?.value != null) {
+    const countLine = renderMetric(el('span', undefined, 'trend-copies'), 'units', count);
+    countLine.append(count.value === 1 ? ' copy' : ' copies');
+    amounts.append(countLine);
+  }
+  return amounts;
+}
+
 function renderTrend(sales, selectedStore, range, grouping, message) {
   const trend = $('trend');
   const metric = $('trend-metric').value;
   const { byDay, periods } = salesTrendPeriods(sales, range, grouping);
-  const earnings = metric === 'earnings';
-  $('trend-title').textContent = `${earnings ? 'Earnings' : 'Sales'} by ${byDay ? 'day' : 'month'}`;
-  $('trend-description').textContent = earnings ? 'Imponix’s share after storefront fees, in USD.' : 'Net sales before storefront fees, in USD.';
+  const measure = trendMeasures[metric];
+  $('trend-title').textContent = `${measure.title} by ${byDay ? 'day' : 'month'}`;
+  $('trend-description').textContent = measure.description;
   const periodFor = report => byDay ? report.day : report.month;
   const activeStores = selectedStore ? [selectedStore] : storeKeys;
   for (const item of $('trend-legend').children) item.hidden = !activeStores.includes(item.dataset.store);
@@ -107,9 +136,12 @@ function renderTrend(sales, selectedStore, range, grouping, message) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(...report.rows);
   }
-  const values = new Map([...groups].map(([key, rows]) => [key, summarizeReportedMetrics(rows)[metric]]));
+  const values = new Map([...groups].map(([key, rows]) => [key, summarizeReportedMetrics(rows)]));
   const points = periods.map(period => {
-    const storefronts = activeStores.map(store => ({ store, summary: values.get(period + store) }));
+    const storefronts = activeStores.map(store => {
+      const totals = values.get(period + store);
+      return { store, summary: totals?.[metric], count: totals?.units };
+    });
     const positive = storefronts.reduce((sum, { summary }) => sum + Math.max(0, summary?.value ?? 0), 0);
     const negative = storefronts.reduce((sum, { summary }) => sum - Math.min(0, summary?.value ?? 0), 0);
     return { period, storefronts, positive, negative };
@@ -140,26 +172,26 @@ function renderTrend(sales, selectedStore, range, grouping, message) {
       track.append(fill);
     }
 
-    const total = {
-      reported: storefronts.reduce((sum, { summary }) => sum + (summary?.reported ?? 0), 0),
-      total: storefronts.reduce((sum, { summary }) => sum + (summary?.total ?? 0), 0),
-      estimated: storefronts.some(({ summary }) => summary?.estimated),
-      partial: storefronts.some(({ summary }) => summary?.partial),
-    };
-    total.value = total.reported ? positive - negative : null;
-    const amount = renderMetric(el('span', undefined, 'trend-total'), metric, total);
+    const total = trendTotal(storefronts.map(({ summary }) => summary));
+    const count = metric === 'units' ? total : trendTotal(storefronts.map(({ count }) => count));
+    const amount = renderTrendAmounts(metric, total, count);
+    amount.classList.add('trend-total');
     const button = el('button', undefined, 'trend-bar');
     button.type = 'button';
-    button.setAttribute('aria-label', `${date.textContent}, ${total.estimated ? 'estimated ' : ''}total ${total.value === null ? 'unavailable' : formatted(metric, total.value)}${isPartial(total) ? ', partial' : ''}`);
+    const totalLabel = total.value === null ? 'total unavailable' : `${total.estimated ? 'estimated ' : ''}total ${formatted(metric, total.value)}`;
+    const copyLabel = count.value == null ? '' : `${formatted('units', count.value)} paid ${count.value === 1 ? 'copy' : 'copies'}${isPartial(count) ? ', partial' : ''}`;
+    const metricLabel = `${totalLabel}${isPartial(total) ? ', partial' : ''}`;
+    const label = metric === 'units' ? copyLabel || 'paid copy count unavailable' : [metricLabel, copyLabel].filter(Boolean).join(', ');
+    button.setAttribute('aria-label', `${date.textContent}, ${label}`);
     button.append(date, track, amount);
 
     const detail = el('div', undefined, 'trend-tooltip');
     detail.id = 'trend-tooltip-' + period;
     detail.setAttribute('role', 'tooltip');
     button.setAttribute('aria-describedby', detail.id);
-    for (const { store, summary } of storefronts) {
+    for (const { store, summary, count } of storefronts) {
       const line = el('div', undefined, 'trend-tooltip-line ' + store);
-      line.append(el('span', stores[store], 'trend-tooltip-store'), ' ', renderMetric(el('span'), metric, summary));
+      line.append(el('span', stores[store], 'trend-tooltip-store'), renderTrendAmounts(metric, summary, count));
       detail.append(line);
     }
     row.addEventListener('pointerleave', () => row.removeAttribute('data-dismissed'));

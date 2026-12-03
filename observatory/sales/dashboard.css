@@ -78,6 +78,8 @@ select { appearance: none; padding-right: 33px; background-image: linear-gradien
 .trend-bar { display: grid; grid-template-columns: 78px minmax(0, 1fr) 8rem; align-items: center; gap: 12px; padding: 9px 0; min-height: 38px; width: 100%; border: 0; background: none; color: inherit; text-align: left; font-size: .875rem; }
 .trend-bar time { color: var(--muted); white-space: nowrap; }
 .trend-total { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.trend-values { display: grid; gap: 2px; }
+.trend-copies { color: var(--muted); font-size: .75rem; }
 .bar-track { height: 12px; position: relative; overflow: hidden; border-radius: 4px; background: #272f3e; }
 .bar-track.diverging::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: var(--zero); width: 1px; background: var(--text); opacity: .65; }
 .bar-fill { position: absolute; inset-block: 0; background: var(--store-color); }
