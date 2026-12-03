@@ -1,5 +1,5 @@
-import { countMetric, firstSalesDay, firstSalesMonth, games, includesMonth, isSelectableSalesDay, mergeSalesReports, metricKeys, metrics, moneyScale, nameKey, refundShare, salesInRange, salesMonthEnd, salesTrendPeriods, stores, summarizeReportedMetrics, sumMetrics } from './model.mjs';
-import { parseReport, reportWithMapping } from './report.mjs';
+import { countMetric, firstSalesDay, firstSalesMonth, games, includesMonth, isSelectableSalesDay, mergeSalesReports, moneyScale, nameKey, refundShare, salesInRange, salesMonthEnd, salesTrendPeriods, salesWithEarnings, stores, summarizeReportedMetrics } from './model.mjs';
+import { parseReport } from './report.mjs';
 import { initReleaseCalendar } from './calendar.mjs';
 
 const $ = id => document.getElementById(id);
@@ -13,19 +13,16 @@ const syncDateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', t
 const dayFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const monthLabel = value => monthFormat.format(new Date(value + '-01T00:00:00Z'));
 const formatted = (key, value) => value == null ? '—' : countMetric(key) ? copies.format(value) : money.format(value / moneyScale);
+const dashboardMetrics = ['net', 'earnings', 'units', 'netUnits', 'refunds'];
 const storeKeys = Object.keys(stores);
 const syncKeys = [...storeKeys, 'microsoft-insights'];
 const dialog = $('import-dialog');
-const gameOptions = document.createElement('datalist');
-gameOptions.id = 'known-games';
-dialog.append(gameOptions);
 
 let reports = [];
 let dateRange = null;
 let dateRequest = 0;
 let trendDaily = null;
 let draft = null;
-let gameInputs = new Map();
 let reading = 0;
 let saving = false;
 
@@ -41,7 +38,7 @@ function isPartial(metric) {
 }
 
 function renderMetric(element, key, metric) {
-  const value = formatted(key, metric?.value);
+  const value = (metric?.estimated ? '≈' : '') + formatted(key, metric?.value);
   const partial = metric && isPartial(metric);
   element.textContent = value;
   if (element.matches('.metric output')) element.style.setProperty('--amount-length', value.length + (partial ? 1 : 0));
@@ -83,10 +80,9 @@ function populateFilters() {
   const chosenMonth = period.value, chosenGame = game.value;
   const months = [...new Set(reports.map(report => report.month))].filter(month => month >= firstSalesMonth).sort().reverse();
   const catalog = knownGames();
-  period.replaceChildren(new Option('All imported months', ''), ...months.map(month => new Option(monthLabel(month), month)));
+  period.replaceChildren(new Option('All months', ''), ...months.map(month => new Option(monthLabel(month), month)));
   if (dateRange) period.add(new Option('Custom date range', 'custom'), 1);
   game.replaceChildren(new Option('All games', ''), ...catalog.map(([key, title]) => new Option(title, key)));
-  gameOptions.replaceChildren(...catalog.map(([, title]) => new Option(title, title)));
   period.value = dateRange ? 'custom' : months.includes(chosenMonth) ? chosenMonth : '';
   game.value = catalog.some(([key]) => key === chosenGame) ? chosenGame : '';
 }
@@ -95,9 +91,9 @@ function renderTrend(sales, selectedStore, range, grouping, message) {
   const trend = $('trend');
   const metric = $('trend-metric').value;
   const { byDay, periods } = salesTrendPeriods(sales, range, grouping);
-  $('trend-title').textContent = byDay ? 'Sales by day' : 'Sales by month';
-  const measure = metric === 'gross' ? 'Reported sales before refunds, in USD.' : 'Store-reported net sales in USD.';
-  $('trend-description').textContent = byDay ? measure + ' Daily reports only.' : measure;
+  const earnings = metric === 'earnings';
+  $('trend-title').textContent = `${earnings ? 'Earnings' : 'Sales'} by ${byDay ? 'day' : 'month'}`;
+  $('trend-description').textContent = earnings ? 'Imponix’s share after storefront fees, in USD.' : 'Net sales before storefront fees, in USD.';
   const periodFor = report => byDay ? report.day : report.month;
   const activeStores = selectedStore ? [selectedStore] : storeKeys;
   for (const item of $('trend-legend').children) item.hidden = !activeStores.includes(item.dataset.store);
@@ -147,12 +143,13 @@ function renderTrend(sales, selectedStore, range, grouping, message) {
     const total = {
       reported: storefronts.reduce((sum, { summary }) => sum + (summary?.reported ?? 0), 0),
       total: storefronts.reduce((sum, { summary }) => sum + (summary?.total ?? 0), 0),
+      estimated: storefronts.some(({ summary }) => summary?.estimated),
     };
     total.value = total.reported ? positive - negative : null;
     const amount = renderMetric(el('span', undefined, 'trend-total'), metric, total);
     const button = el('button', undefined, 'trend-bar');
     button.type = 'button';
-    button.setAttribute('aria-label', `${date.textContent}, reported total ${total.value === null ? 'unavailable' : formatted(metric, total.value)}${isPartial(total) ? ', partial' : ''}`);
+    button.setAttribute('aria-label', `${date.textContent}, ${total.estimated ? 'estimated ' : ''}total ${total.value === null ? 'unavailable' : formatted(metric, total.value)}${isPartial(total) ? ', partial' : ''}`);
     button.append(date, track, amount);
 
     const detail = el('div', undefined, 'trend-tooltip');
@@ -172,16 +169,17 @@ function renderTrend(sales, selectedStore, range, grouping, message) {
 }
 
 function filterSales(sales, store, game) {
-  return sales.filter(report => !store || report.store === store)
+  const filtered = sales.filter(report => !store || report.store === store)
     .map(report => ({ ...report, rows: report.rows.filter(row => !game || nameKey(row.game) === game) }))
     .filter(report => report.rows.length);
+  return salesWithEarnings(filtered);
 }
 
 function renderSalesTrend(sales, monthly, month, store, game) {
   const grouping = $('trend-group')?.value ?? 'auto';
   if (grouping !== 'day') return renderTrend(sales, store, dateRange, grouping);
 
-  // Complete monthly statements remain in the totals, even when daily rows are charted.
+  // Charting daily values leaves the totals for the selected range intact.
   if (dateRange) return renderTrend(filterSales(dateRange.daily, store, game), store, dateRange, grouping);
 
   const latestMonth = month || monthly.reduce((latest, report) => report.month > latest ? report.month : latest, '');
@@ -211,11 +209,12 @@ function renderBreakdown(rows, title, selectedGame) {
     groups.get(key).rows.push(row);
   }
   if (!groups.size) {
-    emptyTable(breakdown, 1 + metricKeys.length, 'No sales reports for this selection.');
+    emptyTable(breakdown, 1 + dashboardMetrics.length, 'No sales reports for this selection.');
     return;
   }
   const totals = [...groups].map(([key, group]) => ({ key, title: group.title, metrics: summarizeReportedMetrics(group.rows) }));
-  totals.sort((a, b) => (b.metrics.gross.value ?? -1) - (a.metrics.gross.value ?? -1) || a.title.localeCompare(b.title));
+  const salesValue = ({ metrics }) => metrics.net.value ?? metrics.earnings.value ?? -Infinity;
+  totals.sort((a, b) => salesValue(b) - salesValue(a) || a.title.localeCompare(b.title));
   breakdown.replaceChildren(...totals.map(row => {
     const tr = el('tr'), label = el('th');
     label.scope = 'row';
@@ -230,7 +229,7 @@ function renderBreakdown(rows, title, selectedGame) {
       });
       label.append(button);
     }
-    tr.append(label, ...metricKeys.map(key => renderMetric(el('td'), key, row.metrics[key])));
+    tr.append(label, ...dashboardMetrics.map(key => renderMetric(el('td'), key, row.metrics[key])));
     return tr;
   }));
 }
@@ -257,8 +256,8 @@ function renderSources(selectedMonth) {
     const recent = [...sales, ...payouts].map(report => report.importedAt).sort().at(-1);
     const month = selectedMonth ? sales.find(report => report.month === selectedMonth) : null;
     const count = new Set(sales.map(report => report.month)).size;
-    let label = count ? count + ' sales month' + (count === 1 ? '' : 's') : 'No sales reports imported';
-    if (selectedMonth) label = month ? 'Sales report imported for ' + monthLabel(selectedMonth) : 'No sales report for ' + monthLabel(selectedMonth);
+    let label = count ? count + ' sales month' + (count === 1 ? '' : 's') : 'No synced sales reports';
+    if (selectedMonth) label = month ? 'Sales synced for ' + monthLabel(selectedMonth) : 'No synced sales for ' + monthLabel(selectedMonth);
     source.append(el('h3', stores[store]), el('p', label + ' · ' + payouts.length + ' payout report' + (payouts.length === 1 ? '' : 's')));
     if (recent) source.append(el('p', 'Last saved ' + dateFormat.format(new Date(recent))));
     return source;
@@ -274,7 +273,7 @@ function render() {
   const sales = filterSales(selected, store, game);
   const rows = sales.flatMap(report => report.rows.map(row => ({ ...row, store: report.store })));
   const totals = summarizeReportedMetrics(rows);
-  for (const key of metricKeys) renderMetric($(key), key, totals[key]);
+  for (const key of dashboardMetrics) renderMetric($(key), key, totals[key]);
   const shareLine = $('refund-share');
   if (shareLine) {
     const share = refundShare(rows);
@@ -285,11 +284,11 @@ function render() {
       shareLine.title = `${formatted('refunds', share.refunds)} in refunds and chargebacks divided by ${formatted('gross', share.gross)} in gross sales from entries with both figures.`;
     }
   }
-  const coverage = sales.length ? '* Totals include only the entries that reported a figure. A dash means no figure is available.' : 'Import a monthly sales report or connect a storefront to get started.';
+  const coverage = sales.length ? '≈ includes estimates. * indicates incomplete coverage. A dash means no figure is available.' : 'Connect a storefront to get started.';
   const usedLaunchStatement = dateRange?.from === firstSalesDay && sales.some(report => !report.day && report.month === firstSalesMonth);
   const rangeCoverage = usedLaunchStatement
-    ? `${monthLabel(firstSalesMonth)} uses the full launch-month statement. Other partial months use daily figures.`
-    : 'Date ranges use daily figures for partial months. Older monthly statements are included when the whole month is selected.';
+    ? `${monthLabel(firstSalesMonth)} uses the full launch-month totals. Other partial months use daily figures.`
+    : 'Date ranges use daily figures for partial months.';
   const message = dateRange ? (rows.length ? rangeCoverage + ' ' + coverage : 'No daily or complete monthly reports match the selected dates.') : coverage;
   status('notice', dateRange || rows.length || !reports.length ? message : 'No sales reports match the selected filters.');
   renderSalesTrend(sales, monthly, month, store, game);
@@ -330,7 +329,7 @@ async function load() {
   const range = dateRange;
   const requestId = dateRequest;
   const [result, dated] = await Promise.all([request(), range && requestDaily(range.from, range.to)]);
-  reports = result.reports;
+  reports = result.reports.filter(report => !['sales', 'steam-net'].includes(report.kind));
   trendDaily = null;
   if (dated && range === dateRange && requestId === dateRequest) dateRange = { ...range, daily: dated.daily };
   populateFilters();
@@ -441,52 +440,15 @@ async function connectMicrosoft() {
 function resetReview() {
   reading++;
   draft = null;
-  gameInputs = new Map();
   $('import-preview').hidden = true;
-  $('preview-body').replaceChildren();
   status('import-status');
 }
 
 function updateImportHelp() {
-  const payout = $('import-kind').value === 'payout';
   const microsoft = $('import-store').value === 'microsoft';
-  const text = payout ? 'Enter the total actually paid in USD for this storefront and payment month.'
-    : microsoft ? 'Open Download report → Earnings - Store in Partner Center. The import uses rows for the selected month. You can also use the template.'
-      : 'Open Reports in Steamworks and choose the month. The Steam Sales by Country CSV supplies net figures. The template adds paid copies, gross sales, refunds and earnings from the All platforms statement.';
-  const csv = payout ? 'report_month,payout_usd'
-    : 'report_month,product_id,product_name,paid_units,gross_sales_usd,refunds_usd,publisher_earnings_usd';
-  $('template').download = payout ? 'imponix-payout-template.csv' : 'imponix-sales-template.csv';
-  $('template').href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv + '\r\n');
   $('store-reports').href = microsoft
     ? 'https://partner.microsoft.com/dashboard/v2/earnings/earnings'
     : 'https://partner.steampowered.com/';
-  $('import-help').textContent = text;
-}
-
-function previewProducts(products, columns) {
-  const table = el('table');
-  table.setAttribute('aria-label', 'Imported products and game matches');
-  const head = table.createTHead().insertRow();
-  for (const title of ['Store product', 'Imponix game', ...columns.map(key => metrics[key])]) {
-    const label = el('th', title);
-    label.scope = 'col';
-    head.append(label);
-  }
-  const body = table.createTBody();
-  for (const product of products) {
-    const row = body.insertRow(), cell = el('td');
-    const game = el('input');
-    game.type = 'text';
-    game.required = true;
-    game.maxLength = 120;
-    game.setAttribute('list', gameOptions.id);
-    game.setAttribute('aria-label', 'Game for ' + product.name);
-    game.value = product.game;
-    gameInputs.set(product.key, game);
-    cell.append(game);
-    row.append(el('td', product.name), cell, ...columns.map(key => el('td', formatted(key, product[key]))));
-  }
-  return table;
 }
 
 async function review(event) {
@@ -498,29 +460,19 @@ async function review(event) {
     status('import-status', 'Choose a CSV or TSV file up to 20 MB.', true);
     return;
   }
-  const kind = $('import-kind').value, store = $('import-store').value, month = $('import-month').value;
+  const kind = 'payout', store = $('import-store').value, month = $('import-month').value;
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (id !== reading) return;
     const encoding = bytes[0] === 255 && bytes[1] === 254 ? 'utf-16le' : bytes[0] === 254 && bytes[1] === 255 ? 'utf-16be' : 'utf-8';
     const source = new TextDecoder(encoding, { fatal: true }).decode(bytes);
     const parsed = parseReport(source, store, month, kind);
-    const reportKind = parsed.kind ?? kind;
-    const existing = reports.find(report => report.kind === reportKind && report.store === store && report.month === month);
-    const reportType = reportKind === 'steam-net' ? 'net sales' : kind;
-    draft = { ...parsed, kind: reportKind, store, month, revision: existing?.revision ?? 0 };
+    const existing = reports.find(report => report.kind === kind && report.store === store && report.month === month);
+    draft = { ...parsed, kind, store, month, revision: existing?.revision ?? 0 };
     $('replace-notice').hidden = !existing;
-    $('replace-notice').textContent = existing ? 'Saving will replace the current ' + stores[store] + ' ' + reportType + ' report for ' + monthLabel(month) + '.' : '';
+    $('replace-notice').textContent = existing ? 'Saving will replace the current ' + stores[store] + ' payout for ' + monthLabel(month) + '.' : '';
     $('import-save').textContent = existing ? 'Replace report' : 'Save report';
-    if (kind === 'payout') {
-      $('preview-body').replaceChildren();
-      $('preview-total').textContent = monthLabel(month) + ' payout · ' + formatted('payout', parsed.payout);
-    } else {
-      const totals = sumMetrics(parsed.products);
-      const columns = reportKind === 'steam-net' ? ['netUnits', 'net'] : ['units', 'gross', 'refunds', 'earnings'];
-      $('preview-body').replaceChildren(previewProducts(parsed.products, columns));
-      $('preview-total').textContent = columns.map(key => metrics[key] + ' ' + formatted(key, totals[key])).join(' · ');
-    }
+    $('preview-total').textContent = monthLabel(month) + ' payout · ' + formatted('payout', parsed.payout);
     $('import-preview').hidden = false;
     $('preview-title').tabIndex = -1;
     $('preview-title').focus();
@@ -530,7 +482,7 @@ async function review(event) {
 async function save() {
   if (!draft || saving) return;
   try {
-    const report = reportWithMapping(draft, product => gameInputs.get(product.key).value);
+    const report = draft;
     saving = true;
     $('import-save').disabled = true;
     $('import-close').disabled = true;
@@ -547,7 +499,6 @@ async function save() {
     $('period').value = report.month;
     $('store').value = '';
     $('game').value = '';
-    if (report.kind === 'steam-net') $('trend-metric').value = 'net';
     render();
     dialog.close();
     status('notice', result.unchanged ? 'This report was already saved.' : stores[report.store] + ' report saved for ' + monthLabel(report.month) + '.');

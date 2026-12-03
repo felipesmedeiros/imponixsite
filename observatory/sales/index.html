@@ -17,11 +17,11 @@
         <h1 id="title">Game sales<span>.</span></h1>
         <p>Steam and Xbox / Microsoft Store, together by game and month.</p>
       </div>
-      <button class="primary" id="import-open" type="button" disabled>Import report</button>
+      <button class="primary" id="import-open" type="button" disabled>Import payout</button>
     </section>
 
     <section class="filters" aria-label="Sales filters">
-      <label>Period<select id="period"><option value="">All imported months</option></select></label>
+      <label>Period<select id="period"><option value="">All months</option></select></label>
       <label>Storefront<select id="store"><option value="">All storefronts</option><option value="steam">Steam</option><option value="microsoft">Xbox / Microsoft Store</option></select></label>
       <label>Game<select id="game"><option value="">All games</option></select></label>
       <form id="date-range" class="date-range" aria-label="Custom sales date range">
@@ -66,24 +66,31 @@
     </dialog>
     <p id="notice" class="notice" role="status">Loading reports…</p>
 
-    <section class="summary" aria-label="Sales totals">
+    <section class="summary" aria-label="Sales and earnings totals">
+      <div class="metric">
+        <h2>Net sales before fees</h2>
+        <output id="net" aria-describedby="net-detail">—</output>
+        <p class="metric-rate" id="net-detail">After sales tax. Microsoft acquisition estimates precede refunds.</p>
+      </div>
+      <div class="metric emphasized">
+        <h2>Imponix earnings</h2>
+        <output id="earnings" aria-describedby="earnings-detail">—</output>
+        <p class="metric-rate" id="earnings-detail">Our share after storefront fees. Estimates use standard rates.</p>
+      </div>
       <div class="metric"><h2>Paid copies</h2><output id="units">—</output></div>
-      <div class="metric"><h2>Gross sales</h2><output id="gross">—</output></div>
+      <div class="metric"><h2>Net copies</h2><output id="netUnits">—</output></div>
       <div class="metric">
         <h2>Refunds &amp; chargebacks</h2>
         <output id="refunds">—</output>
         <p class="metric-rate" id="refund-share" hidden></p>
       </div>
-      <div class="metric emphasized"><h2>Imponix earnings</h2><output id="earnings">—</output></div>
-      <div class="metric"><h2>Net copies</h2><output id="netUnits">—</output></div>
-      <div class="metric"><h2>Net storefront sales</h2><output id="net">—</output></div>
     </section>
 
     <section class="panel" aria-labelledby="trend-title">
       <div class="panel-heading">
-        <div><h2 id="trend-title">Sales by month</h2><p id="trend-description">Reported sales before refunds, in USD.</p></div>
+        <div><h2 id="trend-title">Sales by month</h2><p id="trend-description">Net sales before storefront fees, in USD.</p></div>
         <div class="trend-controls">
-          <label>Sales measure<select id="trend-metric"><option value="gross">Gross sales</option><option value="net">Net storefront sales</option></select></label>
+          <label>Sales measure<select id="trend-metric"><option value="net">Net sales before fees</option><option value="earnings">Imponix earnings</option></select></label>
           <label>Group by<select id="trend-group"><option value="auto">Automatic</option><option value="day">Day</option><option value="month">Month</option></select></label>
         </div>
         <ul class="legend" id="trend-legend" aria-label="Storefront legend"><li class="steam" data-store="steam">Steam</li><li class="microsoft" data-store="microsoft">Xbox / Microsoft Store</li></ul>
@@ -98,8 +105,8 @@
         </div>
         <div class="table-scroll">
           <table aria-label="Sales breakdown">
-            <thead><tr><th id="breakdown-label" scope="col">Game</th><th scope="col">Paid copies</th><th scope="col">Gross sales</th><th scope="col">Refunds</th><th scope="col">Earnings</th><th scope="col">Net copies</th><th scope="col">Net sales</th></tr></thead>
-            <tbody id="breakdown"><tr><td class="empty" colspan="7">No sales reports imported.</td></tr></tbody>
+            <thead><tr><th id="breakdown-label" scope="col">Game</th><th scope="col">Net sales before fees</th><th scope="col">Imponix earnings</th><th scope="col">Paid copies</th><th scope="col">Net copies</th><th scope="col">Refunds</th></tr></thead>
+            <tbody id="breakdown"><tr><td class="empty" colspan="6">No sales reports imported.</td></tr></tbody>
           </table>
         </div>
       </section>
@@ -123,7 +130,7 @@
 
     <section class="panel sync-panel" aria-labelledby="sync-title">
       <div class="panel-heading">
-        <div><h2 id="sync-title">Automatic sync</h2><p>Microsoft Store sales refresh about hourly. Microsoft’s API can lag the Insights chart. Steam and Microsoft earnings refresh daily. Imported statements remain the source for months they cover.</p></div>
+        <div><h2 id="sync-title">Automatic sync</h2><p>Steam’s Financial API and Microsoft’s Earnings export refresh daily. Microsoft acquisitions refresh about hourly.</p></div>
       </div>
       <div class="source-grid">
         <section class="source" aria-labelledby="steam-sync-title">
@@ -150,28 +157,26 @@
   <dialog id="import-dialog" aria-labelledby="import-title">
     <div class="dialog-inner">
       <header class="dialog-header">
-        <h2 id="import-title">Import a monthly report</h2>
+        <h2 id="import-title">Import a payout</h2>
         <button type="button" id="import-close" class="secondary">Close</button>
       </header>
       <form id="import-form">
         <div class="import-fields">
           <label>Storefront<select id="import-store"><option value="steam">Steam</option><option value="microsoft">Xbox / Microsoft Store</option></select></label>
-          <label>Report type<select id="import-kind"><option value="sales">Sales &amp; earnings</option><option value="payout">Payout</option></select></label>
-          <label>Report month<input id="import-month" type="month" min="2000-01" max="2099-12" placeholder="YYYY-MM" required></label>
+          <label>Payment month<input id="import-month" type="month" min="2000-01" max="2099-12" placeholder="YYYY-MM" required></label>
         </div>
-        <p id="import-help" class="import-help"></p>
+        <p class="import-help">Enter the total the storefront paid in USD for that payment month.</p>
         <div class="import-links">
           <a id="store-reports" target="_blank" rel="noopener noreferrer">Open storefront reports</a>
-          <a id="template" download>Download CSV template</a>
+          <a id="template" href="data:text/csv;charset=utf-8,report_month%2Cpayout_usd%0D%0A" download="imponix-payout-template.csv">Download CSV template</a>
         </div>
         <label class="file-field">CSV or TSV report<input type="file" id="import-file" accept=".csv,.tsv,text/csv,text/tab-separated-values" required></label>
-        <p class="fine-print">Include all sales for the selected month. The file stays in your browser. Only the figures in the preview are saved.</p>
+        <p class="fine-print">The file stays in your browser. Only the payout total is saved.</p>
         <button class="secondary" type="submit">Review import</button>
       </form>
       <section id="import-preview" aria-labelledby="preview-title" hidden>
         <h3 id="preview-title">Review figures</h3>
         <p id="replace-notice" class="replace-notice" hidden></p>
-        <div id="preview-body" class="table-scroll"></div>
         <p id="preview-total" class="preview-total"></p>
         <button class="primary" type="button" id="import-save">Save report</button>
       </section>

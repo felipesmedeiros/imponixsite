@@ -21,10 +21,12 @@ export const metrics = {
   refunds: 'Refunds & chargebacks',
   earnings: 'Imponix earnings',
   netUnits: 'Net copies',
-  net: 'Net storefront sales',
+  net: 'Net sales before fees',
 };
 
 export const metricKeys = Object.keys(metrics);
+const estimateKeys = ['estimatedNet', 'estimatedEarnings'];
+const steamShare = 0.70;
 export const countMetric = key => key === 'units' || key === 'netUnits';
 export const moneyScale = 10_000;
 export const nameKey = value => value.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\s]+/gu, '');
@@ -76,11 +78,23 @@ export function matchingGame(store, productId, productName) {
 }
 
 export function sumMetrics(rows) {
-  return Object.fromEntries(metricKeys.map(key => {
+  const keys = [...metricKeys, ...estimateKeys.filter(key => rows.some(row => Object.hasOwn(row, key)))];
+  return Object.fromEntries(keys.map(key => {
     const values = rows.map(row => row[key] ?? null);
     return [key, values.length && values.every(value => value !== null)
       ? values.reduce((sum, value) => sum + value, 0) : null];
   }));
+}
+
+export function salesWithEarnings(reports) {
+  return reports.map(report => ({ ...report, rows: report.rows.map(row => {
+    const estimatedNet = (row.net == null || row.acquisitionsAhead) && row.estimatedNet != null;
+    const estimate = report.store === 'steam' && row.net != null
+      ? Math.round(row.net * steamShare) : row.estimatedEarnings;
+    const estimatedEarnings = (row.earnings == null || row.acquisitionsAhead) && estimate != null;
+    return { ...row, net: estimatedNet ? row.estimatedNet : row.net, earnings: estimatedEarnings ? estimate : row.earnings,
+      estimated: { net: estimatedNet, earnings: estimatedEarnings } };
+  }) }));
 }
 
 export function summarizeReportedMetrics(rows) {
@@ -90,6 +104,7 @@ export function summarizeReportedMetrics(rows) {
       value: values.length ? values.reduce((sum, value) => sum + value, 0) : null,
       reported: values.length,
       total: rows.length,
+      ...(rows.some(row => row.estimated?.[key]) && { estimated: true }),
     }];
   }));
 }
@@ -131,7 +146,10 @@ export function mergeSalesReports(reports) {
       const key = nameKey(insight.game);
       const row = rows.get(key) ?? { game: insight.game };
       rows.set(key, { ...row, units: statement.get(key)?.units ?? insight.units ?? row.units,
-        gross: statement.get(key)?.gross ?? insight.gross ?? row.gross });
+        gross: statement.get(key)?.gross ?? insight.gross ?? row.gross,
+        ...(insight.estimatedNet != null && { estimatedNet: insight.estimatedNet }),
+        ...(insight.estimatedEarnings != null && { estimatedEarnings: insight.estimatedEarnings }),
+        ...(row.units != null && insight.units > row.units && { acquisitionsAhead: true }) });
     }
     if (sources.sales && period.store === 'steam') {
       for (const row of automatic) {
@@ -181,12 +199,20 @@ export function validateReport(value, { automatic = false } = {}) {
       if (kind === 'steam-net' && !['netUnits', 'net'].includes(metric) && number !== null) {
         throw new Error('A Steam Sales by Country report contains net figures only.');
       }
-      if (kind === 'sales' && ['netUnits', 'net'].includes(metric) && number !== null) {
-        throw new Error('Import net figures with the source country report.');
+      if (kind === 'sales' && (metric === 'netUnits' || (store === 'steam' && metric === 'net')) && number !== null) {
+        throw new Error('Import Steam net figures with the source country report.');
       }
       return [metric, number];
     }));
     if (Object.values(metrics).every(number => number === null)) throw new Error(`Enter a sales figure for ${game}.`);
+    if (apiReport && kind === 'microsoft-insights') {
+      for (const key of estimateKeys) {
+        const amount = row[key];
+        if (amount == null) continue;
+        if (!validNumber(amount, 1e12) || amount < 0) throw new Error('Check the estimated amount for ' + game + '.');
+        metrics[key] = amount;
+      }
+    }
     return { game, ...metrics };
   });
   rows.sort((a, b) => a.game.localeCompare(b.game));

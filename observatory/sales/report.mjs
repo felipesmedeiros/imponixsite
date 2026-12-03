@@ -133,6 +133,19 @@ function monthlyProducts(columns, store, month) {
 const transactionColumns = ['productId', 'productName', 'productType', 'transactionDate',
   'transactionId', 'transactionType', 'transactionAmountUSD', 'quantity'];
 
+function microsoftNetReceipts(row, usdAmount) {
+  // Tax remitted is in the transaction currency. Use the conversion on the
+  // transaction itself to put both amounts on the same USD basis.
+  const tax = number(row.taxremitted, 'taxRemitted', false, { extendedPrecision: true });
+  if (tax === null) return null;
+  const amount = Math.abs(usdAmount);
+  if (tax === 0) return amount;
+  const original = row.transactioncurrency?.toUpperCase() === 'USD'
+    ? amount : Math.abs(number(row.transactionamount, 'transactionAmount', false, { extendedPrecision: true }) ?? 0);
+  if (!original || Math.abs(tax) > original) return null;
+  return amount - Math.round(amount * (Math.abs(tax) / original));
+}
+
 function microsoftProducts(columns, month, { earningsOnly = false } = {}) {
   const { find, data } = columns;
   const required = earningsOnly ? ['earningId', 'earningAmountUSD'] : ['earningId', 'earningAmountUSD', ...transactionColumns];
@@ -152,7 +165,9 @@ function microsoftProducts(columns, month, { earningsOnly = false } = {}) {
     const transaction = normalize(row.transactiontype || '');
     const isGame = normalize(row.producttype || '') === 'game';
     const isSubscription = /game\s*pass/i.test(row.programname || '');
-    const earningMatch = JSON.stringify([id, name, earningsAmount, row.transactionid, transaction, txAmount, row.quantity, isGame, isSubscription]);
+    const sale = !isSubscription && ['purchase', 'refund', 'chargeback', 'reversal'].includes(transaction);
+    const receipts = sale && txAmount !== null ? microsoftNetReceipts(row, txAmount) : null;
+    const earningMatch = JSON.stringify([id, name, earningsAmount, row.transactionid, transaction, txAmount, row.quantity, isGame, isSubscription, receipts]);
     if (earnings.has(row.earningid)) {
       if (earnings.get(row.earningid) !== earningMatch) throw new Error('The report contains conflicting rows for an earning ID.');
       continue;
@@ -162,12 +177,14 @@ function microsoftProducts(columns, month, { earningsOnly = false } = {}) {
       rows.push(product('microsoft', id, name, { earnings: earningsAmount }));
       continue;
     }
-    const amounts = { units: 0, gross: 0, refunds: 0, earnings: earningsAmount };
-    if (!isSubscription && ['purchase', 'refund', 'chargeback'].includes(transaction)) {
+    const amounts = { units: 0, gross: 0, refunds: 0, earnings: earningsAmount, net: 0 };
+    if (sale && transaction === 'reversal' && (!row.transactionid || txAmount === null)) {
+      amounts.net = null;
+    } else if (sale) {
       if (!row.transactionid || txAmount === null) throw new Error('A purchase or refund is missing its transaction ID or USD amount.');
       const quantity = number(row.quantity, 'quantity', true);
       const txKey = JSON.stringify([row.transactionid, row.productid, transaction]);
-      const txMatch = JSON.stringify([id, txAmount, quantity, isGame]);
+      const txMatch = JSON.stringify([id, txAmount, quantity, isGame, receipts]);
       if (transactions.has(txKey)) {
         if (transactions.get(txKey) !== txMatch) throw new Error('The report contains conflicting amounts for a transaction.');
       } else {
@@ -175,10 +192,16 @@ function microsoftProducts(columns, month, { earningsOnly = false } = {}) {
         if (transaction === 'purchase') {
           if (txAmount < 0 || quantity < 0) throw new Error('A purchase contains a negative amount or quantity.');
           amounts.gross = txAmount;
+          amounts.net = receipts;
           if (isGame && txAmount > 0) amounts.units = quantity;
-        } else amounts.refunds = Math.abs(txAmount);
+        } else if (transaction === 'reversal') {
+          amounts.net = receipts === null ? null : Math.sign(txAmount) * receipts;
+        } else {
+          amounts.refunds = Math.abs(txAmount);
+          amounts.net = receipts ? -receipts : receipts;
+        }
       }
-    } else if (!isSubscription && txAmount && !['reversal', 'adjustment'].includes(transaction)) {
+    } else if (!isSubscription && txAmount && transaction !== 'adjustment') {
       throw new Error('The report contains an unrecognized transaction type. Use the monthly sales template for this export.');
     }
     rows.push(product('microsoft', id, name, amounts));
@@ -213,6 +236,24 @@ export function microsoftApiReports(text, months) {
   return reports;
 }
 
+function microsoftAcquisitionEstimate(row, gross) {
+  if (gross === null || gross < 0) return {};
+  const tax = number(row.purchasetaxusdamount, 'Purchase tax (USD)', false, { extendedPrecision: true });
+  const taxType = normalize(row.purchasetaxtype || '');
+  let net;
+  if (tax === 0 || taxType === 'taxesnotincluded') net = gross;
+  if (taxType === 'taxesincluded' && tax !== null && tax >= 0 && tax <= gross) net = gross - tax;
+  if (net === undefined) return {};
+
+  const platform = row.supportedplatform || '';
+  const xboxDevice = /xbox|console/i.test(row.devicetype || '');
+  const xbox = /xbox|console/i.test(platform);
+  const pc = /\bpc\b|windows|desktop/i.test(platform);
+  const noemaXbox = row.productid.toUpperCase() === '9P8B0VS2RP9N';
+  const share = noemaXbox || xboxDevice || (xbox && !pc) ? 0.70 : pc && !xbox ? 0.88 : null;
+  return { estimatedNet: net, estimatedEarnings: share === null ? null : Math.round(net * share) };
+}
+
 export function microsoftInsightsReports(text, months, { daily = false } = {}) {
   const { find, data } = columnsFrom(text, { allowEmpty: true });
   const date = find('DateStamp', 'Date');
@@ -234,7 +275,7 @@ export function microsoftInsightsReports(text, months, { daily = false } = {}) {
     const gross = number(row.purchasepriceusdamount, 'Purchase price (USD)', false, { extendedPrecision: true });
     if (units === null && gross === null) continue;
     if (!byMonth.has(key)) byMonth.set(key, []);
-    byMonth.get(key).push(product('microsoft', row.productid, title, { units, gross }));
+    byMonth.get(key).push(product('microsoft', row.productid, title, { units, gross, ...microsoftAcquisitionEstimate(row, gross) }));
   }
   return Object.fromEntries([...byMonth].map(([month, products]) => [month, groupByGame(products)]));
 }

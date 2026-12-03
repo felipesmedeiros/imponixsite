@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Miniflare } from 'miniflare';
-import { parseReport, reportWithMapping } from '../observatory/sales/report.mjs';
-import { firstSalesDay, isSalesDay, isSelectableSalesDay, mergeSalesReports, refundShare, salesInRange, salesTrendPeriods, summarizeReportedMetrics, sumMetrics } from '../observatory/sales/model.mjs';
+import { microsoftInsightsReports, parseReport, reportWithMapping } from '../observatory/sales/report.mjs';
+import { firstSalesDay, isSalesDay, isSelectableSalesDay, mergeSalesReports, refundShare, salesInRange, salesTrendPeriods, salesWithEarnings, summarizeReportedMetrics, sumMetrics } from '../observatory/sales/model.mjs';
 
 const steam = [
   'report_month,product_id,product_name,paid_units,gross_sales_usd,refunds_usd,publisher_earnings_usd',
@@ -63,6 +63,36 @@ test('reported dashboard totals retain partial figures, confirmed zeroes and ent
   assert.deepEqual(summary.refunds, { value: 0, reported: 1, total: 3 });
   assert.deepEqual(summary.net, { value: null, reported: 0, total: 3 });
   assert.equal(sumMetrics(rows).earnings, null);
+});
+
+test('live Steam and Xbox sales show tax-adjusted amounts and indicate estimated earnings', () => {
+  const day = month + '-02';
+  const columns = 'DateStamp,TitleName,ProductId,AcquisitionType,PurchaseQuantity,PurchasePriceUSDAmount,PurchaseTaxType,PurchaseTaxUSDAmount,SupportedPlatform';
+  const csv = [columns,
+    `${day},NOEMA,9P8B0VS2RP9N,Paid,1,14.26,TaxesIncluded,1.27,Xbox`,
+    `${day},Game Store Chronicle,9NPNG9SC6W4W,Paid,1,12.99,TaxesNotIncluded,1.27,PC`,
+    `${day},Veil of Shadows,9NHT5H6MSQT0,Paid,1,12.99,,,`,
+  ].join('\n');
+  const [steam, xbox] = salesWithEarnings([
+    { store: 'steam', rows: [{ net: 129900 }] },
+    { store: 'microsoft', rows: microsoftInsightsReports(csv, [month], { daily: true })[day] },
+  ]);
+  assert.deepEqual(summarizeReportedMetrics(steam.rows).earnings, { value: 90930, reported: 1, total: 1, estimated: true });
+  assert.deepEqual(xbox.rows.map(({ game, net, earnings, estimated }) => [game, net, earnings, estimated.earnings]), [
+    ['NOEMA', 129900, 90930, true],
+    ['Game Store Chronicle', 129900, 114312, true],
+    ['Veil of Shadows', null, null, false],
+  ]);
+});
+
+test('Microsoft settled sales deduct remitted tax and deduct each refund once', () => {
+  const report = microsoft.split('\n').map((line, i) => line + ',' + [
+    'transactionCurrency,transactionAmount,taxRemitted',
+    'CAD,25,2.50', 'CAD,25,2.50', 'CAD,25,2.50', 'CAD,-12.50,-1.25', 'USD,5,0', 'USD,20,0',
+  ][i]).join('\n');
+  assert.deepEqual(fromCsv(report, 'microsoft').rows[0], {
+    game: 'Game Store Chronicle', units: 2, gross: 250000, refunds: 100000, earnings: 285000, netUnits: null, net: 140000,
+  });
 });
 
 test('refund percentage compares entries with both figures and keeps confirmed zeroes', () => {

@@ -5,10 +5,10 @@ import { fiveMinutes, oneDay, SalesSyncError, upstream, upstreamJson, utcMonth }
 
 const resource = 'https://manage.devcenter.microsoft.com';
 const insights = resource + '/consumer/insights/v1.1/';
-const acquisitionQuery = "SELECT ProductId, TitleName, ProductTypeName, AcquisitionType, SandboxId, DateStamp, PurchaseQuantity, PurchasePriceUSDAmount FROM Acquisitions WHERE ProductId IN ('all') TIMESPAN ";
+const acquisitionQuery = "SELECT ProductId, TitleName, ProductTypeName, AcquisitionType, SandboxId, DateStamp, PurchaseQuantity, PurchasePriceUSDAmount, PurchaseTaxType, PurchaseTaxUSDAmount, SupportedPlatform, DeviceType FROM Acquisitions WHERE ProductId IN ('all') TIMESPAN ";
 const exports = {
-  daily: { key: 'queryId', query: acquisitionQuery + 'LAST_3_MONTHS AGGREGATED Daily', name: 'ImponixSalesAcquisitions', report: 'ImponixMicrosoftStoreSales' },
-  hourly: { key: 'hourlyQueryId', query: acquisitionQuery + 'LAST_72_HOURS AGGREGATED Hourly', name: 'ImponixRecentAcquisitions', report: 'ImponixRecentStoreSales' },
+  daily: { key: 'queryId', query: acquisitionQuery + 'LAST_3_MONTHS AGGREGATED Daily', name: 'ImponixSalesWithTax', report: 'ImponixMicrosoftStoreSales' },
+  hourly: { key: 'hourlyQueryId', query: acquisitionQuery + 'LAST_72_HOURS AGGREGATED Hourly', name: 'ImponixRecentSalesWithTax', report: 'ImponixRecentStoreSales' },
 };
 const refreshInterval = 60 * 60_000;
 const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -64,6 +64,12 @@ async function getToken(config, fetcher) {
 
 export async function syncMicrosoftInsights(db, row, config, now, fetcher = fetch) {
   const { reportId, requestedAt, mode: pendingMode, ...payload } = row.payload;
+  if (!reportId && !payload.financeQueries) {
+    delete payload.queryId;
+    delete payload.hourlyQueryId;
+    payload.nextHistoryAt = now;
+    payload.financeQueries = true;
+  }
   const mode = reportId ? pendingMode ?? 'daily'
     : !payload.queryId || now >= (payload.nextHistoryAt ?? Infinity) ? 'daily' : 'hourly';
   try {
@@ -153,7 +159,7 @@ function preserveChartChecks(daily, incoming, checks, now, covered) {
       && exported.units >= units && exported.gross >= gross;
     const rows = daily[day] ?? [];
     const index = rows.findIndex(row => nameKey(row.game) === key);
-    const verified = caughtUp ? exported : { ...rows[index], game, units, gross };
+    const verified = caughtUp ? exported : { game, units, gross };
     daily[day] = index === -1 ? [...rows, verified] : rows.map((row, i) => i === index ? verified : row);
     return !caughtUp;
   });

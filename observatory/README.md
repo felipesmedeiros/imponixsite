@@ -83,29 +83,15 @@ belong in `scripts/sync-observatories.mjs` so later updates retain them.
 
 ## Studio sales
 
-Open /observatory/sales/ through the same Cloudflare Access application.
-Sales reports are stored in a separate table in the Observatory D1 binding.
-The first valid import creates the table. The Worker never stores the raw
-report, earning IDs or transaction IDs.
+Open /observatory/sales/ through the same Cloudflare Access application. Sales
+and earnings use the storefront APIs. The dashboard uses `≈` for estimates and
+`*` for figures with incomplete coverage. Imported sales statements remain in
+D1 for historical reference. The Worker never stores raw reports, earning IDs
+or transaction IDs.
 
-- Import one complete calendar month per storefront. Steam accepts the
-  Steam Sales by Country CSV for net units and net storefront sales. Use the
-  downloadable sales template for figures from the All platforms statement.
-  The two imports supplement each other. Microsoft accepts the documented
-  [Earnings → Store CSV](https://learn.microsoft.com/en-us/partner-center/earnings/earnings-store)
-  or the same template. A Microsoft export can cover several months. The
-  import uses transactions for the selected month. Rows with only an
-  earning date use the earning month.
-- Enter only paid base-game copies in the template. Use USD throughout and the
-  publisher's share for earnings. Leave unavailable amounts blank and enter
-  zero when the report confirms zero. The Microsoft parser uses paid Game
-  purchases for copy counts and includes eligible add-on sales in cash totals.
-- Review the product-to-game mapping and totals before saving. A new upload
-  replaces the existing report of the same type, storefront and month only after
-  confirmation. Reimporting identical figures has no effect.
-- Payouts use the separate template. Enter the total paid to the studio in USD
-  for that storefront and payment month. Payouts and reported earnings are
-  independent figures.
+Payouts use a separate CSV template. Enter the total paid to the studio in USD
+for that storefront and payment month. Payouts and earnings are independent
+figures.
 
 ### Connect automatic sales sync
 
@@ -131,9 +117,8 @@ Automatic sync → Connect Microsoft** and sign in with a Partner Center
 Associate the same Entra app in **Partner Center → User management → Microsoft
 Entra applications** with read-only **Acquisitions** access for the products to
 sync. The [Apps and Games Downloads Hub API](https://learn.microsoft.com/en-us/partner-center/insights/apps-games-get-started)
-uses the app credential to import paid game acquisitions and gross USD sales
-for the current and two previous months. Financial statements take precedence
-for figures they provide. Earnings and refund figures do not come from Insights.
+uses the app credential to import paid game acquisitions, tax and platform
+data for the current and two previous months. Acquisitions omit refunds.
 
 Cloudflare checks for due work every five minutes. Microsoft Store sales use
 the hourly Acquisitions export for recent dates and a daily export for older
@@ -142,7 +127,11 @@ available daily reports from the first game release and applies later correction
 to the affected Pacific dates, including dates in older months. Microsoft requests
 an Earnings export, checks it as it processes, and saves rows for the current and
 previous transaction months.
-Automatic reports are stored separately from uploaded statements. Steam's
-API provides storefront sales and returns. Publisher earnings from Steam
-and cash payouts use statement imports. Microsoft fields appear when the
-authorized export supplies them.
+Steam estimates use 70% of the tax- and return-adjusted USD net sales from the
+Financial API. Microsoft uses the Earnings export for Imponix earnings and
+computes net sales from transactions with USD amounts and remitted tax.
+Acquisition estimates use prices after sales tax and the standard Imponix
+share of 70% for Xbox console games or 88% for Windows PC games where the
+platform is known. Estimates precede any later refunds in Insights and other
+payout deductions. Microsoft acquisition estimates are used when the posted
+transactions are unavailable or the acquisition count is ahead of them.
