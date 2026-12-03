@@ -135,3 +135,7 @@ share of 70% for Xbox console games or 88% for Windows PC games where the
 platform is known. Estimates precede any later refunds in Insights and other
 payout deductions. Microsoft acquisition estimates are used when the posted
 transactions are unavailable or the acquisition count is ahead of them.
+When the scheduled report omits a recent title's tax information, the worker
+also checks Microsoft's Xbox acquisitions API for detailed sales on the same
+dates. If whether the price includes tax is unspecified, the estimate deducts
+the reported tax from acquisition prices.

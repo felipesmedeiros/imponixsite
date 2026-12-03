@@ -1,6 +1,7 @@
 import { downloadMicrosoftCsv } from './microsoft-sync.mjs';
-import { microsoftInsightsReports } from './report.mjs';
-import { groupByGame, nameKey } from './model.mjs';
+import { microsoftInsightsReports, microsoftXboxAcquisitionReports } from './report.mjs';
+import { games, groupByGame, nameKey } from './model.mjs';
+import { readDailyMonths } from './sync-storage.mjs';
 import { fiveMinutes, oneDay, SalesSyncError, upstream, upstreamJson, utcMonth } from './sync-provider.mjs';
 
 const resource = 'https://manage.devcenter.microsoft.com';
@@ -109,7 +110,11 @@ async function syncAcquisitions(db, config, now, fetcher, mode, payload, reportI
   if (!reportId) {
     const [report] = await call('ScheduledReport', { QueryId: queryId, ReportName: reportName, Description: 'Paid game acquisitions and gross sales.', executeNow: true });
     if (!idPattern.test(report?.reportId ?? '')) throw new SalesSyncError('format');
-    return waiting({ ...payload, mode, reportId: report.reportId, requestedAt: now });
+    const pending = waiting({ ...payload, mode, reportId: report.reportId, requestedAt: now });
+    const months = [utcMonth(now, -1), utcMonth(now)];
+    const daily = await readDailyMonths(db, 'microsoft', months);
+    const updated = await refreshMissingEstimates(daily, months, now, accessToken, fetcher);
+    return updated ? { ...pending, reports: monthlyAcquisitions(daily, months), daily, complete: true } : pending;
   }
   if (!idPattern.test(reportId)) throw new SalesSyncError('format');
   const executionPath = 'ScheduledReport/execution/' + reportId;
@@ -133,20 +138,72 @@ async function syncAcquisitions(db, config, now, fetcher, mode, payload, reportI
   const months = [utcMonth(requestedAt, -2), utcMonth(requestedAt, -1), utcMonth(requestedAt)];
   let incoming;
   try { incoming = microsoftInsightsReports(text, months, { daily: true }); } catch { throw new SalesSyncError('format'); }
+  const received = Object.values(incoming).flat();
+  console.info('Microsoft Store acquisitions coverage', { mode, gameDays: received.length,
+    gameDaysWithSalesBasis: received.filter(row => row.estimatedNet != null).length });
   // The first calendar day in a rolling 72-hour export is usually incomplete.
   const recentFrom = new Date(requestedAt - 2 * oneDay).toISOString().slice(0, 10);
   const recentThrough = new Date(requestedAt).toISOString().slice(0, 10);
   const { daily, hourlyGames } = await mergeAcquisitions(db, incoming, months, mode, recentFrom, recentThrough, payload.hourlyGames);
   const chartChecks = preserveChartChecks(daily, incoming, payload.chartChecks ?? [], now,
     day => mode === 'daily' || (day >= recentFrom && day <= recentThrough));
+  const reports = monthlyAcquisitions(daily, months);
+  if (mode === 'daily' || !payload.nextHistoryAt) payload.nextHistoryAt = now + oneDay;
+  return { payload: { ...payload, hourlyGames, chartChecks }, reports, daily, complete: true, state: Object.keys(reports).length ? 'ready' : 'empty',
+    nextAt: now + (mode === 'daily' ? fiveMinutes : refreshInterval) };
+}
+
+function monthlyAcquisitions(daily, months) {
   const days = Object.entries(daily);
-  const reports = Object.fromEntries(months.flatMap(month => {
+  return Object.fromEntries(months.flatMap(month => {
     const rows = days.filter(([day]) => day.startsWith(month)).flatMap(([, entries]) => entries);
     return rows.length ? [[month, groupByGame(rows)]] : [];
   }));
-  if (mode === 'daily' || !payload.nextHistoryAt) payload.nextHistoryAt = now + oneDay;
-  return { payload: { ...payload, hourlyGames, chartChecks }, reports, daily, complete: true, state: days.length ? 'ready' : 'empty',
-    nextAt: now + (mode === 'daily' ? fiveMinutes : refreshInterval) };
+}
+
+async function refreshMissingEstimates(daily, months, now, token, fetcher) {
+  const from = new Date(now - 6 * oneDay).toISOString().slice(0, 10);
+  const to = new Date(now).toISOString().slice(0, 10);
+  const dates = Object.keys(daily).filter(day => day >= from && day <= to);
+  const missing = new Set(dates.flatMap(day => daily[day].filter(row => row.gross > 0 && row.estimatedEarnings == null)
+    .map(row => nameKey(row.game))));
+  const updates = await Promise.all(games.filter(game => game.microsoft?.length === 1 && missing.has(nameKey(game.name)))
+    .map(async game => {
+      const [productId] = game.microsoft;
+      const url = new URL('/v1.0/my/analytics/acquisitions', resource);
+      url.search = new URLSearchParams({ applicationId: productId, startDate: from, endDate: to,
+        aggregationLevel: 'day', filter: "acquisitionType eq 'Paid'", top: '1000' });
+      try {
+        const response = await upstream(fetcher, url, { headers: { Authorization: 'Bearer ' + token } });
+        if (!response.ok) {
+          console.info('Microsoft Xbox acquisition details unavailable', { status: response.status });
+          return false;
+        }
+        const body = await upstreamJson(response);
+        const rows = body?.Value ?? body?.value;
+        if (!Array.isArray(rows) || body['@nextLink'] || body['@odata.nextLink'] || body.TotalCount > rows.length) return false;
+        const details = microsoftXboxAcquisitionReports(rows, productId, game.name, months);
+        let changed = false;
+        for (const day of dates) {
+          const [detail] = details[day] ?? [];
+          const row = daily[day].find(row => nameKey(row.game) === nameKey(game.name));
+          if (!row || row.estimatedEarnings != null || !row.gross || !detail?.gross || !detail.units
+            || detail.estimatedNet == null || detail.estimatedEarnings == null) continue;
+          // Both APIs describe the same game's paid acquisitions on this date.
+          // Use the detailed feed's tax ratio when its coverage differs.
+          const estimatedNet = row.estimatedNet ?? Math.round(row.gross * detail.estimatedNet / detail.gross);
+          row.estimatedNet = estimatedNet;
+          row.estimatedEarnings = detail.estimatedNet ? Math.round(estimatedNet * detail.estimatedEarnings / detail.estimatedNet) : 0;
+          changed = true;
+        }
+        console.info('Microsoft Xbox acquisition detail coverage', { gameDays: Object.keys(details).length, applied: changed });
+        return changed;
+      } catch {
+        console.info('Microsoft Xbox acquisition details unavailable', { invalidResponse: true });
+        return false;
+      }
+    }));
+  return updates.some(Boolean);
 }
 
 // A verified chart snapshot can bridge a lagging export until the API catches up.
@@ -181,6 +238,13 @@ async function mergeAcquisitions(db, incoming, months, mode, from, to, savedHour
     const historical = daily[day] ?? [];
     const knownHourly = new Set(hourlyGames[day]);
     const combined = new Map(rows.map(row => [nameKey(row.game), row]));
+    for (const old of historical) {
+      const row = combined.get(nameKey(old.game));
+      if (row && old.units === row.units && old.gross === row.gross) {
+        row.estimatedNet ??= old.estimatedNet;
+        row.estimatedEarnings ??= old.estimatedEarnings;
+      }
+    }
     if (mode === 'hourly') {
       if (!recent(day)) continue;
       for (const key of combined.keys()) knownHourly.add(key);

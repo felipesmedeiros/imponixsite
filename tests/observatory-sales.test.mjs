@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Miniflare } from 'miniflare';
-import { microsoftInsightsReports, parseReport, reportWithMapping } from '../observatory/sales/report.mjs';
+import { microsoftInsightsReports, microsoftXboxAcquisitionReports, parseReport, reportWithMapping } from '../observatory/sales/report.mjs';
 import { firstSalesDay, isSalesDay, isSelectableSalesDay, mergeSalesReports, refundShare, salesInRange, salesTrendPeriods, salesWithEarnings, summarizeReportedMetrics, sumMetrics } from '../observatory/sales/model.mjs';
 
 const steam = [
@@ -83,6 +83,14 @@ test('live Steam and Xbox sales show tax-adjusted amounts and indicate estimated
     ['Game Store Chronicle', 129900, 114312, true],
     ['Veil of Shadows', null, null, false],
   ]);
+});
+
+test('Xbox acquisition details estimate sales from API tax when the tax treatment is missing', () => {
+  const day = month + '-02';
+  const reports = microsoftXboxAcquisitionReports([{ date: day, acquisitionType: 'Paid', acquisitionQuantity: 1,
+    purchasePriceUSDAmount: 14.26, purchaseTaxUSDAmount: 1.27 }], '9P8B0VS2RP9N', 'NOEMA', [month]);
+  assert.equal(reports[day][0].estimatedNet, 129900);
+  assert.equal(reports[day][0].estimatedEarnings, 90930);
 });
 
 test('Microsoft settled sales deduct remitted tax and deduct each refund once', () => {

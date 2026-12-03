@@ -153,6 +153,10 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
       }
       if (url.hostname === 'manage.devcenter.microsoft.com') {
         assert.equal(request.headers.get('Authorization'), 'Bearer test-insights-access');
+        if (url.pathname === '/v1.0/my/analytics/acquisitions') {
+          assert.equal(url.searchParams.get('applicationId'), '9P8B0VS2RP9N');
+          return Response.json({ Value: [], TotalCount: 0 });
+        }
         if (url.pathname.endsWith('/ScheduledQueries')) {
           if (request.method === 'GET') return new Response(null, { status: 404 });
           const template = await request.json();

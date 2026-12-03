@@ -242,7 +242,7 @@ function microsoftAcquisitionEstimate(row, gross) {
   const taxType = normalize(row.purchasetaxtype || '');
   let net;
   if (tax === 0 || taxType === 'taxesnotincluded') net = gross;
-  if (taxType === 'taxesincluded' && tax !== null && tax >= 0 && tax <= gross) net = gross - tax;
+  else if (tax !== null && tax >= 0 && tax <= gross) net = gross - tax;
   if (net === undefined) return {};
 
   const platform = row.supportedplatform || '';
@@ -261,6 +261,21 @@ export function microsoftInsightsReports(text, months, { daily = false } = {}) {
   if (!date || !name || !['ProductId', 'AcquisitionType', 'PurchaseQuantity', 'PurchasePriceUSDAmount'].every(field => find(field))) {
     throw new Error('Unrecognized Microsoft Store acquisitions report.');
   }
+  return acquisitionReports(data, months, { date, name, daily });
+}
+
+export function microsoftXboxAcquisitionReports(data, productId, game, months) {
+  const amount = value => typeof value === 'number' ? value.toFixed(8) : value;
+  return acquisitionReports(data.map(row => ({
+    productid: productId, titlename: game, producttypename: row.productTypeName,
+    acquisitiontype: row.acquisitionType ?? '', sandboxid: row.sandboxId,
+    datestamp: row.date, purchasequantity: String(row.acquisitionQuantity ?? ''),
+    purchasepriceusdamount: amount(row.purchasePriceUSDAmount), purchasetaxusdamount: amount(row.purchaseTaxUSDAmount),
+    purchasetaxtype: row.purchaseTaxType, devicetype: row.deviceType,
+  })), months, { date: 'datestamp', name: 'titlename', daily: true });
+}
+
+function acquisitionReports(data, months, { date, name, daily }) {
   const byMonth = new Map();
   for (const row of data) {
     if (normalize(row.acquisitiontype) !== 'paid' || (row.sandboxid && normalize(row.sandboxid) !== 'retail')) continue;
