@@ -65,6 +65,10 @@ async function getToken(config, fetcher) {
 
 export async function syncMicrosoftInsights(db, row, config, now, fetcher = fetch) {
   const { reportId, requestedAt, mode: pendingMode, ...payload } = row.payload;
+  if (Object.hasOwn(payload, 'chartChecks')) {
+    delete payload.chartChecks;
+    payload.nextHistoryAt = now;
+  }
   if (!reportId && !payload.financeQueries) {
     delete payload.queryId;
     delete payload.hourlyQueryId;
@@ -148,12 +152,10 @@ async function syncAcquisitions(db, config, now, fetcher, mode, payload, reportI
   const recentFrom = new Date(requestedAt - 2 * oneDay).toISOString().slice(0, 10);
   const recentThrough = new Date(requestedAt).toISOString().slice(0, 10);
   const { daily, hourlyGames } = await mergeAcquisitions(db, incoming, months, mode, recentFrom, recentThrough, payload.hourlyGames);
-  const chartChecks = preserveChartChecks(daily, incoming, payload.chartChecks ?? [], now,
-    day => mode === 'daily' || (day >= recentFrom && day <= recentThrough));
   const reports = monthlyAcquisitions(daily, months);
   if (mode === 'daily' || !payload.nextHistoryAt) payload.nextHistoryAt = now + oneDay;
-  return { payload: { ...payload, hourlyGames, chartChecks }, reports, daily, complete: true, state: Object.keys(reports).length ? 'ready' : 'empty',
-    nextAt: now + (mode === 'daily' ? fiveMinutes : refreshInterval) };
+  return { payload: { ...payload, hourlyGames }, reports, daily, complete: true, state: Object.keys(reports).length ? 'ready' : 'empty',
+    nextAt: now + (mode === 'daily' || payload.nextHistoryAt <= now ? fiveMinutes : refreshInterval) };
 }
 
 function monthlyAcquisitions(daily, months) {
@@ -209,35 +211,12 @@ async function refreshMissingEstimates(daily, months, now, token, fetcher) {
   return updates.some(Boolean);
 }
 
-// A verified chart snapshot can bridge a lagging export until the API catches up.
-function preserveChartChecks(daily, incoming, checks, now, covered) {
-  return checks.filter(({ day, game, units, gross, expiresAt }) => {
-    if (now >= expiresAt) return false;
-    const key = nameKey(game);
-    const exported = covered(day) && incoming[day]?.find(row => nameKey(row.game) === key);
-    const caughtUp = exported && exported.units !== null && exported.gross !== null
-      && exported.units >= units && exported.gross >= gross;
-    const rows = daily[day] ?? [];
-    const index = rows.findIndex(row => nameKey(row.game) === key);
-    const verified = caughtUp ? exported : { game, units, gross };
-    daily[day] = index === -1 ? [...rows, verified] : rows.map((row, i) => i === index ? verified : row);
-    return !caughtUp;
-  });
-}
-
 async function mergeAcquisitions(db, incoming, months, mode, from, to, savedHourlyGames = {}) {
-  let previous = {};
-  try {
-    const { results } = await db.prepare("SELECT body FROM sales_daily_reports WHERE store='microsoft' AND month BETWEEN ? AND ?")
-      .bind(months[0], months.at(-1)).all();
-    previous = Object.assign({}, ...results.map(row => JSON.parse(row.body)));
-  } catch (error) {
-    if (!/no such table:\s*(?:main\.)?sales_daily_reports\b/i.test(error.message)) throw error;
-  }
   const recent = day => day >= from && day <= to;
   const hourlyGames = Object.fromEntries(Object.entries(savedHourlyGames).filter(([day]) => recent(day)));
-  const daily = { ...previous };
+  const daily = await readDailyMonths(db, 'microsoft', months);
   for (const [day, rows] of Object.entries(incoming)) {
+    if (mode === 'hourly' && !recent(day)) continue;
     const historical = daily[day] ?? [];
     const knownHourly = new Set(hourlyGames[day]);
     const combined = new Map(rows.map(row => [nameKey(row.game), row]));
@@ -252,14 +231,15 @@ async function mergeAcquisitions(db, incoming, months, mode, from, to, savedHour
       }
     }
     if (mode === 'hourly') {
-      if (!recent(day)) continue;
       for (const key of combined.keys()) knownHourly.add(key);
       hourlyGames[day] = [...knownHourly];
       for (const row of historical) {
         const key = nameKey(row.game);
         if (!combined.has(key)) combined.set(key, row);
       }
-    } else {
+    } else if (day === to) {
+      // The current day's hourly figures can lead the daily export. For closed
+      // days, let Microsoft revise the previously saved sales in either direction.
       for (const row of historical) {
         const key = nameKey(row.game);
         const next = combined.get(key);

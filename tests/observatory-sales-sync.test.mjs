@@ -104,8 +104,10 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
   assert.deepEqual(config.triggers.crons, ['*/5 * * * *']);
   const month = utcMonth(Date.now(), -1);
   const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
   const incompleteDay = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
   let tokenCalls = 0, exportCalls = 0, steamCalls = 0, hourlyUnits = 3;
+  let hourlyPriorDay = false, dailyCorrection = false;
   const runtime = new Miniflare({
     modules: modules.map(path => ({ type: 'ESModule', path: resolve(build, path) })),
     compatibilityDate: config.compatibility_date, compatibilityFlags: config.compatibility_flags,
@@ -187,13 +189,18 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
         `9P8B0VS2RP9N,NOEMA,Game,Paid,RETAIL,${today}T00:00:00Z,2,8.120032`,
         `9P8B0VS2RP9N,NOEMA,Game,Paid,RETAIL,${today}T01:00:00Z,${hourlyUnits},${hourlyUnits * 4.08}`,
         `9P8B0VS2RP9N,NOEMA,Game,Prepaid code,RETAIL,${today}T00:00:00Z,1,0`,
+        ...(hourlyPriorDay ? [`9P8B0VS2RP9N,NOEMA,Game,Paid,RETAIL,${yesterday}T23:00:00Z,7,28.56`] : []),
       ].join('\n'));
       if (url.pathname.endsWith('/acquisitions.csv')) return new Response([
-        'ProductId,TitleName,ProductTypeName,AcquisitionType,SandboxId,DateStamp,PurchaseQuantity,PurchasePriceUSDAmount',
-        `9NPNG9SC6W4W,Game Store Chronicle,Game,Paid,RETAIL,${month}-15,3,30.123456`,
-        `9NPNG9SC6W4W,Game Store Chronicle,Game,Free,RETAIL,${month}-15,9,0`,
-        `9NPNG9SC6W4W,Game Store Chronicle,Game,Paid,TEST,${month}-15,9,90`,
-        `9P8B0VS2RP9N,NOEMA,Game,Paid,RETAIL,${month}-16,1,5.55`,
+        'ProductId,TitleName,ProductTypeName,AcquisitionType,SandboxId,DateStamp,PurchaseQuantity,PurchasePriceUSDAmount,PurchaseTaxUSDAmount',
+        `9NPNG9SC6W4W,Game Store Chronicle,Game,Paid,RETAIL,${month}-15,3,30.123456,`,
+        `9NPNG9SC6W4W,Game Store Chronicle,Game,Free,RETAIL,${month}-15,9,0,`,
+        `9NPNG9SC6W4W,Game Store Chronicle,Game,Paid,TEST,${month}-15,9,90,`,
+        `9P8B0VS2RP9N,NOEMA,Game,Paid,RETAIL,${month}-16,1,5.55,`,
+        ...(dailyCorrection ? [
+          `9P8B0VS2RP9N,NOEMA,Game,Paid,RETAIL,${yesterday},4,16,1`,
+          `9P8B0VS2RP9N,NOEMA,Game,Paid,RETAIL,${today},1,4,0.2`,
+        ] : []),
       ].join('\n'));
       const csv = [
         'earningId,earningAmountUSD,productId,productName,productType,transactionDate,transactionId,transactionType,transactionAmountUSD,quantity',
@@ -285,21 +292,26 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
     const oldAfterHourly = await (await get('reports?from=' + day + '&to=' + day)).json();
     assert.deepEqual(oldAfterHourly.daily, daily);
 
-    const chartCheck = { day: today, game: 'NOEMA', units: 6, gross: 244400, expiresAt: Date.now() + 86_400_000 };
-    await database.prepare("UPDATE sales_sync_state SET payload=json_set(payload,'$.chartChecks',json(?)) WHERE store='microsoft-insights'")
-      .bind(JSON.stringify([chartCheck])).run();
-    const refreshHourly = async () => {
+    const refreshAcquisitions = async () => {
       for (let step = 0; step < 2; step++) {
         assert.equal((await post('sync', { store: 'microsoft-insights' })).status, 202);
         assert.equal((await cron()).status, 200);
       }
-      const { daily } = await (await get('reports?from=' + today + '&to=' + today)).json();
-      return daily.find(row => row.store === 'microsoft').rows[0];
+      const { daily } = await (await get('reports?from=' + yesterday + '&to=' + today)).json();
+      return Object.fromEntries(daily.filter(report => report.store === 'microsoft').map(report => [report.day, report.rows[0]]));
     };
-    assert.equal((await refreshHourly()).units, 6);
-    hourlyUnits = 5;
-    assert.equal((await refreshHourly()).units, 7);
+    hourlyPriorDay = true;
+    assert.equal((await refreshAcquisitions())[yesterday].units, 7);
+    const chartCheck = { day: yesterday, game: 'NOEMA', units: 7, gross: 285600, expiresAt: Date.now() + 86_400_000 };
+    await database.prepare("UPDATE sales_sync_state SET payload=json_set(payload,'$.chartChecks',json(?)) WHERE store='microsoft-insights'")
+      .bind(JSON.stringify([chartCheck])).run();
+    dailyCorrection = true;
+    const corrected = await refreshAcquisitions();
+    assert.equal(corrected[yesterday].units, 4);
+    assert.equal(corrected[yesterday].estimatedNet, 150000);
+    assert.equal(corrected[yesterday].estimatedEarnings, 105000);
+    assert.equal(corrected[today].units, 5, 'The daily export should preserve the newer hourly data for the current day.');
     const { count } = await database.prepare("SELECT json_array_length(payload,'$.chartChecks') AS count FROM sales_sync_state WHERE store='microsoft-insights'").first();
-    assert.equal(count, 0);
+    assert.equal(count, null);
   } finally { await runtime.dispose(); }
 });
