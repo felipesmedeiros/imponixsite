@@ -78,12 +78,19 @@ export function matchingGame(store, productId, productName) {
 }
 
 export function sumMetrics(rows) {
-  const keys = [...metricKeys, ...estimateKeys.filter(key => rows.some(row => Object.hasOwn(row, key)))];
-  return Object.fromEntries(keys.map(key => {
+  const totals = Object.fromEntries(metricKeys.map(key => {
     const values = rows.map(row => row[key] ?? null);
     return [key, values.length && values.every(value => value !== null)
       ? values.reduce((sum, value) => sum + value, 0) : null];
   }));
+  for (const key of estimateKeys) {
+    const covered = rows.filter(row => row[key] != null);
+    if (!covered.length) continue;
+    totals[key] = covered.reduce((sum, row) => sum + row[key], 0);
+    const partial = key + 'Partial';
+    if (covered.length !== rows.length || covered.some(row => row[partial])) totals[partial] = true;
+  }
+  return totals;
 }
 
 export function salesWithEarnings(reports) {
@@ -93,7 +100,8 @@ export function salesWithEarnings(reports) {
       ? Math.round(row.net * steamShare) : row.estimatedEarnings;
     const estimatedEarnings = (row.earnings == null || row.acquisitionsAhead) && estimate != null;
     return { ...row, net: estimatedNet ? row.estimatedNet : row.net, earnings: estimatedEarnings ? estimate : row.earnings,
-      estimated: { net: estimatedNet, earnings: estimatedEarnings } };
+      estimated: { net: estimatedNet, earnings: estimatedEarnings },
+      partialEstimate: { net: estimatedNet && row.estimatedNetPartial, earnings: estimatedEarnings && row.estimatedEarningsPartial } };
   }) }));
 }
 
@@ -105,6 +113,7 @@ export function summarizeReportedMetrics(rows) {
       reported: values.length,
       total: rows.length,
       ...(rows.some(row => row.estimated?.[key]) && { estimated: true }),
+      ...(rows.some(row => row.partialEstimate?.[key]) && { partial: true }),
     }];
   }));
 }
@@ -149,6 +158,8 @@ export function mergeSalesReports(reports) {
         gross: statement.get(key)?.gross ?? insight.gross ?? row.gross,
         ...(insight.estimatedNet != null && { estimatedNet: insight.estimatedNet }),
         ...(insight.estimatedEarnings != null && { estimatedEarnings: insight.estimatedEarnings }),
+        ...(insight.estimatedNetPartial && { estimatedNetPartial: true }),
+        ...(insight.estimatedEarningsPartial && { estimatedEarningsPartial: true }),
         ...(row.units != null && insight.units > row.units && { acquisitionsAhead: true }) });
     }
     if (sources.sales && period.store === 'steam') {
@@ -211,6 +222,8 @@ export function validateReport(value, { automatic = false } = {}) {
         if (amount == null) continue;
         if (!validNumber(amount, 1e12) || amount < 0) throw new Error('Check the estimated amount for ' + game + '.');
         metrics[key] = amount;
+        const partial = key + 'Partial';
+        if (row[partial] === true) metrics[partial] = true;
       }
     }
     return { game, ...metrics };

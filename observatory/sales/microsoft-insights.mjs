@@ -114,7 +114,10 @@ async function syncAcquisitions(db, config, now, fetcher, mode, payload, reportI
     const months = [utcMonth(now, -1), utcMonth(now)];
     const daily = await readDailyMonths(db, 'microsoft', months);
     const updated = await refreshMissingEstimates(daily, months, now, accessToken, fetcher);
-    return updated ? { ...pending, reports: monthlyAcquisitions(daily, months), daily, complete: true } : pending;
+    const hasEstimates = Object.values(daily).some(rows => rows.some(row => row.estimatedNet != null));
+    if (!hasEstimates) return pending;
+    const reports = monthlyAcquisitions(daily, months);
+    return updated ? { ...pending, reports, daily, complete: true } : { ...pending, reports };
   }
   if (!idPattern.test(reportId)) throw new SalesSyncError('format');
   const executionPath = 'ScheduledReport/execution/' + reportId;
@@ -241,8 +244,11 @@ async function mergeAcquisitions(db, incoming, months, mode, from, to, savedHour
     for (const old of historical) {
       const row = combined.get(nameKey(old.game));
       if (row && old.units === row.units && old.gross === row.gross) {
-        row.estimatedNet ??= old.estimatedNet;
-        row.estimatedEarnings ??= old.estimatedEarnings;
+        for (const key of ['estimatedNet', 'estimatedEarnings']) {
+          if (old[key] == null || (row[key] != null && !(row[key + 'Partial'] && !old[key + 'Partial']))) continue;
+          row[key] = old[key];
+          row[key + 'Partial'] = old[key + 'Partial'];
+        }
       }
     }
     if (mode === 'hourly') {
@@ -256,7 +262,8 @@ async function mergeAcquisitions(db, incoming, months, mode, from, to, savedHour
     } else {
       for (const row of historical) {
         const key = nameKey(row.game);
-        if (knownHourly.has(key)) combined.set(key, row);
+        const next = combined.get(key);
+        if (knownHourly.has(key) && (!next || next.units !== row.units || next.gross !== row.gross)) combined.set(key, row);
       }
     }
     daily[day] = [...combined.values()];

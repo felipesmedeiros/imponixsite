@@ -34,7 +34,7 @@ function el(tag, value, className) {
 }
 
 function isPartial(metric) {
-  return metric.reported > 0 && metric.reported < metric.total;
+  return metric.partial || (metric.reported > 0 && metric.reported < metric.total);
 }
 
 function renderMetric(element, key, metric) {
@@ -44,7 +44,7 @@ function renderMetric(element, key, metric) {
   if (element.matches('.metric output')) element.style.setProperty('--amount-length', value.length + (partial ? 1 : 0));
   if (partial) {
     const coverage = el('sup', '*', 'partial-amount');
-    coverage.title = `Reported in ${metric.reported} of ${metric.total} entries`;
+    coverage.title = metric.partial ? 'Tax or pricing data is missing for some sales' : `Reported in ${metric.reported} of ${metric.total} entries`;
     coverage.setAttribute('aria-label', `Partial. ${coverage.title}.`);
     element.append(coverage);
   }
@@ -144,6 +144,7 @@ function renderTrend(sales, selectedStore, range, grouping, message) {
       reported: storefronts.reduce((sum, { summary }) => sum + (summary?.reported ?? 0), 0),
       total: storefronts.reduce((sum, { summary }) => sum + (summary?.total ?? 0), 0),
       estimated: storefronts.some(({ summary }) => summary?.estimated),
+      partial: storefronts.some(({ summary }) => summary?.partial),
     };
     total.value = total.reported ? positive - negative : null;
     const amount = renderMetric(el('span', undefined, 'trend-total'), metric, total);

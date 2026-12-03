@@ -4,7 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { microsoftInsightsReports, microsoftXboxAcquisitionReports, parseReport, reportWithMapping } from '../observatory/sales/report.mjs';
-import { firstSalesDay, isSalesDay, isSelectableSalesDay, mergeSalesReports, refundShare, salesInRange, salesTrendPeriods, salesWithEarnings, summarizeReportedMetrics, sumMetrics } from '../observatory/sales/model.mjs';
+import { firstSalesDay, groupByGame, isSalesDay, isSelectableSalesDay, mergeSalesReports, refundShare, salesInRange, salesTrendPeriods, salesWithEarnings, summarizeReportedMetrics, sumMetrics } from '../observatory/sales/model.mjs';
 
 const steam = [
   'report_month,product_id,product_name,paid_units,gross_sales_usd,refunds_usd,publisher_earnings_usd',
@@ -91,6 +91,19 @@ test('Xbox acquisition details estimate sales from API tax when the tax treatmen
     purchasePriceUSDAmount: 14.26, purchaseTaxUSDAmount: 1.27 }], '9P8B0VS2RP9N', 'NOEMA', [month]);
   assert.equal(reports[day][0].estimatedNet, 129900);
   assert.equal(reports[day][0].estimatedEarnings, 90930);
+});
+
+test('Xbox monthly estimates retain the dates with known amounts and mark missing coverage', () => {
+  const rows = [
+    { game: 'NOEMA', units: 2, gross: 100000 },
+    { game: 'NOEMA', units: 1, gross: 50000, estimatedNet: 45000, estimatedEarnings: 31500 },
+  ];
+  const reports = [{ store: 'microsoft', kind: 'microsoft-insights', month, rows: groupByGame(rows) }];
+  const [report] = salesWithEarnings(mergeSalesReports(reports));
+  const totals = summarizeReportedMetrics(report.rows);
+  assert.equal(totals.units.value, 3);
+  assert.deepEqual(totals.net, { value: 45000, reported: 1, total: 1, estimated: true, partial: true });
+  assert.deepEqual(totals.earnings, { value: 31500, reported: 1, total: 1, estimated: true, partial: true });
 });
 
 test('Microsoft settled sales deduct remitted tax and deduct each refund once', () => {
