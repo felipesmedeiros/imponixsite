@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Miniflare } from 'miniflare';
+import { createDailySalesTable, createSalesTaxSamplesTable } from '../observatory/sales/handler.mjs';
 import { microsoftInsightsReports, parseReport, reportWithMapping } from '../observatory/sales/report.mjs';
 import { firstSalesDay, isSalesDay, isSelectableSalesDay, mergeSalesReports, refundShare, salesInRange, salesTrendPeriods, salesWithEarnings, summarizeReportedMetrics, sumMetrics } from '../observatory/sales/model.mjs';
 
@@ -220,6 +221,21 @@ test('built Worker serves private sales, isolates D1 data and safely handles rep
     assert.equal(reports.find(report => report.kind === 'payout').payout, 1e6);
     assert.equal(reports.find(report => report.kind === 'sales' && report.store === 'steam').revision, 2);
     const db = await runtime.getD1Database('OBSERVATORY_DB');
+    const day = month + '-20';
+    const acquisitions = [{ game: 'NOEMA', units: 2, gross: 200000 }];
+    await db.batch([
+      db.prepare(createSalesTaxSamplesTable),
+      db.prepare(createDailySalesTable),
+      db.prepare('INSERT INTO sales_tax_samples VALUES (?, ?, ?, ?, ?, ?)').bind('noema', day, 4, 400000, 40000, 7000),
+      db.prepare('INSERT INTO sales_daily_reports VALUES (?, ?, ?)').bind('microsoft', month, JSON.stringify({ [day]: acquisitions })),
+      db.prepare('INSERT INTO sales_monthly_reports VALUES (?, ?, ?, ?, ?, ?)')
+        .bind('microsoft-insights', 'microsoft', month, 1, day, JSON.stringify({ rows: acquisitions })),
+    ]);
+    const withTaxSamples = await (await get(api)).json();
+    const withDailyTaxSamples = await (await get(`${api}?from=${day}&to=${day}`)).json();
+    for (const { rows } of [withTaxSamples.reports.find(row => row.kind === 'microsoft-insights'), withDailyTaxSamples.daily[0]]) {
+      assert.deepEqual(rows[0], { ...acquisitions[0], estimatedNet: 180000, estimatedEarnings: 126000 });
+    }
     const { results } = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'observatory_%'").all();
     assert.deepEqual(results, [], 'The sales feature does not create or modify Observatory history tables.');
   } finally { await runtime.dispose(); }
