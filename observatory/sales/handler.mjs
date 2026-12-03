@@ -1,4 +1,4 @@
-import { isSalesDay, nameKey, validateReport } from './model.mjs';
+import { isSalesDay, validateReport } from './model.mjs';
 
 // One authoritative snapshot per storefront and period. This table is
 // independent of player histories and is created on the first valid save.
@@ -19,41 +19,9 @@ export const createDailySalesTable = `CREATE TABLE IF NOT EXISTS sales_daily_rep
   PRIMARY KEY (store, month)
 )`;
 
-export const createSalesTaxSamplesTable = `CREATE TABLE IF NOT EXISTS sales_tax_samples (
-  game_key TEXT PRIMARY KEY,
-  sample_day TEXT NOT NULL,
-  sample_count INTEGER NOT NULL CHECK (sample_count > 0),
-  sample_gross INTEGER NOT NULL CHECK (sample_gross > 0),
-  sample_tax INTEGER NOT NULL CHECK (sample_tax BETWEEN 0 AND sample_gross),
-  publisher_share_bps INTEGER NOT NULL CHECK (publisher_share_bps BETWEEN 0 AND 10000)
-)`;
-
 const selection = 'SELECT kind, store, month, revision, imported_at, body FROM sales_monthly_reports';
 const isMissingTable = error => /no such table:\s*(?:main\.)?sales_monthly_reports\b/i.test(error.message);
 const unpack = ({ imported_at: importedAt, body, ...row }) => ({ ...row, importedAt, ...JSON.parse(body) });
-
-async function applyMicrosoftTaxSamples(db, reports) {
-  if (!reports.some(report => report.store === 'microsoft' && (!report.kind || report.kind === 'microsoft-insights'))) return reports;
-  let rows;
-  try {
-    ({ results: rows } = await db.prepare('SELECT game_key, sample_gross, sample_tax, publisher_share_bps FROM sales_tax_samples').all());
-  } catch (error) {
-    if (/no such table:\s*(?:main\.)?sales_tax_samples\b/i.test(error.message)) return reports;
-    throw error;
-  }
-  const samples = new Map(rows.map(row => [row.game_key, row]));
-  return reports.map(report => {
-    if (report.store !== 'microsoft' || (report.kind && report.kind !== 'microsoft-insights')) return report;
-    return { ...report, rows: report.rows.map(row => {
-      const sample = samples.get(nameKey(row.game));
-      if (!sample || row.gross == null || row.estimatedEarnings != null) return row;
-      // The acquisition price may already exclude some of the reported taxes.
-      // Using the full sampled tax share gives a conservative estimate.
-      const estimatedNet = row.estimatedNet ?? Math.round(row.gross * (1 - sample.sample_tax / sample.sample_gross));
-      return { ...row, estimatedNet, estimatedEarnings: Math.round(estimatedNet * sample.publisher_share_bps / 10_000) };
-    }) };
-  });
-}
 
 export async function handleSalesReports(request, db, json, readJson) {
   if (!db) return json({ error: 'Sales storage is unavailable.' }, 503);
@@ -68,7 +36,7 @@ export async function handleSalesReports(request, db, json, readJson) {
           .bind(from.slice(0, 7), to.slice(0, 7)).all();
         const daily = results.flatMap(({ store, month, body }) => Object.entries(JSON.parse(body))
           .filter(([day]) => day >= from && day <= to).map(([day, rows]) => ({ store, month, day, rows })));
-        return json({ daily: await applyMicrosoftTaxSamples(db, daily) });
+        return json({ daily });
       } catch (error) {
         if (/no such table:\s*(?:main\.)?sales_daily_reports\b/i.test(error.message)) return json({ daily: [] });
         return json({ error: 'Daily sales could not be loaded.' }, 502);
@@ -76,7 +44,7 @@ export async function handleSalesReports(request, db, json, readJson) {
     }
     try {
       const { results } = await db.prepare(`${selection} ORDER BY month DESC, store, kind`).all();
-      return json({ reports: request.method === 'HEAD' ? [] : await applyMicrosoftTaxSamples(db, results.map(unpack)) });
+      return json({ reports: request.method === 'HEAD' ? [] : results.map(unpack) });
     } catch (error) {
       if (isMissingTable(error)) return json({ reports: [] });
       return json({ error: 'Sales reports could not be loaded.' }, 502);

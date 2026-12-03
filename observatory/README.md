@@ -135,9 +135,3 @@ share of 70% for Xbox console games or 88% for Windows PC games where the
 platform is known. Estimates precede any later refunds in Insights and other
 payout deductions. Microsoft acquisition estimates are used when the posted
 transactions are unavailable or the acquisition count is ahead of them.
-
-For titles missing tax detail in the automatic acquisitions feed, the optional
-`sales_tax_samples` D1 table holds verified transaction samples by normalized
-game name. The dashboard can use the sample's remitted tax divided by purchase
-amounts as a conservative estimate until the API supplies more detail. Store
-amounts in ten-thousandths of a US dollar and the studio share in basis points.
