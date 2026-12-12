@@ -55,7 +55,7 @@ select { appearance: none; padding-right: 33px; background-image: linear-gradien
 .notice.error { color: #ff9eac; }
 .notice:empty { display: none; }
 
-.summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+.summary { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
 .metric, .panel { border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
 .metric { min-width: 0; padding: 15px 17px 19px; container-type: inline-size; }
 .metric.emphasized { border-color: #875663; background: #282332; }

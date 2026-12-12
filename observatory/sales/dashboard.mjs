@@ -13,12 +13,14 @@ const syncDateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', t
 const dayFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const monthLabel = value => monthFormat.format(new Date(value + '-01T00:00:00Z'));
 const formatted = (key, value) => value == null ? '—' : countMetric(key) ? copies.format(value) : money.format(value / moneyScale);
-const dashboardMetrics = ['net', 'earnings', 'units', 'netUnits', 'refunds'];
+const dashboardMetrics = ['net', 'earnings', 'units', 'prepaid', 'netUnits', 'refunds'];
 const trendMeasures = {
   net: { title: 'Sales', description: 'Net sales before storefront fees, in USD.' },
   earnings: { title: 'Earnings', description: 'Imponix’s share after storefront fees, in USD.' },
   units: { title: 'Paid copies', description: 'Paid copies reported by each storefront.' },
+  prepaid: { title: 'Prepaid codes', description: 'Code redemptions reported by Xbox / Microsoft Store.' },
 };
+const trendCountLabels = { units: ['paid copy', 'paid copies'], prepaid: ['prepaid code', 'prepaid codes'] };
 const storeKeys = Object.keys(stores);
 const syncKeys = [...storeKeys, 'microsoft-insights'];
 const dialog = $('import-dialog');
@@ -49,7 +51,9 @@ function renderMetric(element, key, metric) {
   if (element.matches('.metric output')) element.style.setProperty('--amount-length', value.length + (partial ? 1 : 0));
   if (partial) {
     const coverage = el('sup', '*', 'partial-amount');
-    coverage.title = metric.partial ? 'Tax or pricing data is missing for some sales' : `Reported in ${metric.reported} of ${metric.total} entries`;
+    coverage.title = `Reported in ${metric.reported} of ${metric.total} entries`;
+    if (metric.partial) coverage.title = key === 'prepaid'
+      ? 'Code redemption counts are missing for some dates' : 'Tax or pricing data is missing for some sales';
     coverage.setAttribute('aria-label', `Partial. ${coverage.title}.`);
     element.append(coverage);
   }
@@ -105,15 +109,34 @@ function trendTotal(summaries) {
   return total;
 }
 
-function renderTrendAmounts(metric, summary, count) {
+function trendCountLabel(key, value) {
+  return trendCountLabels[key][value === 1 ? 0 : 1];
+}
+
+function secondaryTrendCounts(metric, totals) {
+  return Object.keys(trendCountLabels).filter(key => key !== metric && totals?.[key]?.value != null
+    && (key !== 'prepaid' || totals[key].value > 0));
+}
+
+function renderTrendAmounts(metric, totals) {
   const amounts = el('span', undefined, 'trend-values');
-  amounts.append(renderMetric(el('span'), metric, summary));
-  if (metric !== 'units' && count?.value != null) {
-    const countLine = renderMetric(el('span', undefined, 'trend-copies'), 'units', count);
-    countLine.append(count.value === 1 ? ' copy' : ' copies');
+  amounts.append(renderMetric(el('span'), metric, totals?.[metric]));
+  for (const key of secondaryTrendCounts(metric, totals)) {
+    const count = totals[key];
+    const countLine = renderMetric(el('span', undefined, 'trend-copies'), key, count);
+    countLine.append(' ' + trendCountLabel(key, count.value));
     amounts.append(countLine);
   }
   return amounts;
+}
+
+function trendValueLabel(key, summary) {
+  const isCount = Boolean(trendCountLabels[key]);
+  if (summary.value == null) return isCount ? trendCountLabel(key, 0) + ' unavailable' : 'total unavailable';
+  const value = formatted(key, summary.value);
+  const label = isCount ? `${value} ${trendCountLabel(key, summary.value)}`
+    : `${summary.estimated ? 'estimated ' : ''}total ${value}`;
+  return label + (isPartial(summary) ? ', partial' : '');
 }
 
 function renderTrend(sales, selectedStore, range, grouping, message) {
@@ -134,13 +157,13 @@ function renderTrend(sales, selectedStore, range, grouping, message) {
   for (const report of sales) {
     const key = periodFor(report) + report.store;
     if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(...report.rows);
+    groups.get(key).push(...report.rows.map(row => ({ ...row, store: report.store })));
   }
   const values = new Map([...groups].map(([key, rows]) => [key, summarizeReportedMetrics(rows)]));
   const points = periods.map(period => {
     const storefronts = activeStores.map(store => {
       const totals = values.get(period + store);
-      return { store, summary: totals?.[metric], count: totals?.units };
+      return { store, summary: totals?.[metric], totals };
     });
     const positive = storefronts.reduce((sum, { summary }) => sum + Math.max(0, summary?.value ?? 0), 0);
     const negative = storefronts.reduce((sum, { summary }) => sum - Math.min(0, summary?.value ?? 0), 0);
@@ -172,16 +195,13 @@ function renderTrend(sales, selectedStore, range, grouping, message) {
       track.append(fill);
     }
 
-    const total = trendTotal(storefronts.map(({ summary }) => summary));
-    const count = metric === 'units' ? total : trendTotal(storefronts.map(({ count }) => count));
-    const amount = renderTrendAmounts(metric, total, count);
+    const totals = Object.fromEntries([...new Set([metric, 'units', 'prepaid'])].map(key =>
+      [key, trendTotal(storefronts.map(({ totals }) => totals?.[key]))]));
+    const amount = renderTrendAmounts(metric, totals);
     amount.classList.add('trend-total');
     const button = el('button', undefined, 'trend-bar');
     button.type = 'button';
-    const totalLabel = total.value === null ? 'total unavailable' : `${total.estimated ? 'estimated ' : ''}total ${formatted(metric, total.value)}`;
-    const copyLabel = count.value == null ? '' : `${formatted('units', count.value)} paid ${count.value === 1 ? 'copy' : 'copies'}${isPartial(count) ? ', partial' : ''}`;
-    const metricLabel = `${totalLabel}${isPartial(total) ? ', partial' : ''}`;
-    const label = metric === 'units' ? copyLabel || 'paid copy count unavailable' : [metricLabel, copyLabel].filter(Boolean).join(', ');
+    const label = [metric, ...secondaryTrendCounts(metric, totals)].map(key => trendValueLabel(key, totals[key])).join(', ');
     button.setAttribute('aria-label', `${date.textContent}, ${label}`);
     button.append(date, track, amount);
 
@@ -189,9 +209,9 @@ function renderTrend(sales, selectedStore, range, grouping, message) {
     detail.id = 'trend-tooltip-' + period;
     detail.setAttribute('role', 'tooltip');
     button.setAttribute('aria-describedby', detail.id);
-    for (const { store, summary, count } of storefronts) {
+    for (const { store, totals } of storefronts) {
       const line = el('div', undefined, 'trend-tooltip-line ' + store);
-      line.append(el('span', stores[store], 'trend-tooltip-store'), renderTrendAmounts(metric, summary, count));
+      line.append(el('span', stores[store], 'trend-tooltip-store'), renderTrendAmounts(metric, totals));
       detail.append(line);
     }
     row.addEventListener('pointerleave', () => row.removeAttribute('data-dismissed'));

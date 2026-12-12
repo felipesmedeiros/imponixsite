@@ -93,6 +93,28 @@ test('Xbox acquisition details estimate sales from API tax when the tax treatmen
   assert.equal(reports[day][0].estimatedEarnings, 90930);
 });
 
+test('Microsoft code redemptions stay separate from paid copies and sales amounts', () => {
+  const day = month + '-02';
+  const codeOnlyDay = month + '-03';
+  const csv = [
+    'DateStamp,TitleName,ProductId,AcquisitionType,PurchaseQuantity,PurchasePriceUSDAmount,PurchaseTaxUSDAmount',
+    `${day},NOEMA,9P8B0VS2RP9N,Paid,4,20,2`,
+    `${day},NOEMA,9P8B0VS2RP9N,Prepaid Code,2,50,5`,
+    `${codeOnlyDay},NOEMA,9P8B0VS2RP9N,Prepaid code,3,,`,
+  ].join('\n');
+  const daily = microsoftInsightsReports(csv, [month], { daily: true });
+  const [paid] = daily[day];
+  const [redeemed] = daily[codeOnlyDay];
+  assert.deepEqual([paid.units, paid.prepaid, paid.gross, paid.estimatedNet, paid.estimatedEarnings], [4, 2, 200000, 180000, 126000]);
+  assert.deepEqual([redeemed.units, redeemed.prepaid, redeemed.gross, redeemed.estimatedEarnings], [0, 3, 0, undefined]);
+  const [monthly] = microsoftInsightsReports(csv, [month])[month];
+  assert.deepEqual([monthly.units, monthly.prepaid, monthly.estimatedNet, monthly.estimatedEarnings, monthly.estimatedNetPartial],
+    [4, 5, 180000, 126000, undefined]);
+  const [report] = salesWithEarnings([{ store: 'microsoft', rows: [paid, redeemed] }]);
+  const totals = summarizeReportedMetrics([...report.rows, { store: 'steam', units: 1 }]);
+  assert.deepEqual(totals.prepaid, { value: 5, reported: 2, total: 2 });
+});
+
 test('Xbox monthly estimates retain the dates with known amounts and mark missing coverage', () => {
   const rows = [
     { game: 'NOEMA', units: 2, gross: 100000 },
@@ -222,6 +244,7 @@ test('built Worker serves private sales, isolates D1 data and safely handles rep
     assert.match(html, /id="release-calendar"/);
     assert.match(html, /id="trend-group"/);
     assert.match(html, /<select id="trend-metric">[^\n]*<option value="units">Paid copies<\/option>/);
+    assert.match(html, /<select id="trend-metric">[^\n]*<option value="prepaid">Prepaid codes<\/option>/);
     assert.match((await get(page + 'calendar.mjs')).headers.get('Content-Type'), /javascript/);
     assert.match(await (await get('/observatory/')).text(), /href="\/observatory\/sales\/"/);
     assert.match((await get(page + 'report.mjs')).headers.get('Content-Type'), /javascript/);

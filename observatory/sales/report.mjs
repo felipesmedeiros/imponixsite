@@ -261,7 +261,7 @@ export function microsoftInsightsReports(text, months, { daily = false } = {}) {
   if (!date || !name || !['ProductId', 'AcquisitionType', 'PurchaseQuantity', 'PurchasePriceUSDAmount'].every(field => find(field))) {
     throw new Error('Unrecognized Microsoft Store acquisitions report.');
   }
-  return acquisitionReports(data, months, { date, name, daily });
+  return acquisitionReports(data, months, { date, name, daily, includePrepaid: true });
 }
 
 export function microsoftXboxAcquisitionReports(data, productId, game, months) {
@@ -275,10 +275,12 @@ export function microsoftXboxAcquisitionReports(data, productId, game, months) {
   })), months, { date: 'datestamp', name: 'titlename', daily: true });
 }
 
-function acquisitionReports(data, months, { date, name, daily }) {
+function acquisitionReports(data, months, { date, name, daily, includePrepaid = false }) {
   const byMonth = new Map();
   for (const row of data) {
-    if (normalize(row.acquisitiontype) !== 'paid' || (row.sandboxid && normalize(row.sandboxid) !== 'retail')) continue;
+    const type = normalize(row.acquisitiontype);
+    const prepaid = includePrepaid && type === 'prepaidcode';
+    if ((!prepaid && type !== 'paid') || (row.sandboxid && normalize(row.sandboxid) !== 'retail')) continue;
     const title = row[name];
     if (row.producttypename && normalize(row.producttypename) !== 'game') continue;
     if (!row.producttypename && !matchingGame('microsoft', row.productid, title)) continue;
@@ -287,10 +289,17 @@ function acquisitionReports(data, months, { date, name, daily }) {
     const key = daily ? row[date].slice(0, 10) : month;
     if (daily && !isSalesDay(key)) throw new Error('Unrecognized Microsoft Store sales date.');
     const units = number(row.purchasequantity, 'Purchase quantity', true);
-    const gross = number(row.purchasepriceusdamount, 'Purchase price (USD)', false, { extendedPrecision: true });
-    if (units === null && gross === null) continue;
+    let amounts;
+    if (prepaid) {
+      if (!units) continue;
+      amounts = { units: 0, gross: 0, prepaid: units };
+    } else {
+      const gross = number(row.purchasepriceusdamount, 'Purchase price (USD)', false, { extendedPrecision: true });
+      if (units === null && gross === null) continue;
+      amounts = { units, gross, ...microsoftAcquisitionEstimate(row, gross), ...(includePrepaid && { prepaid: 0 }) };
+    }
     if (!byMonth.has(key)) byMonth.set(key, []);
-    byMonth.get(key).push(product('microsoft', row.productid, title, { units, gross, ...microsoftAcquisitionEstimate(row, gross) }));
+    byMonth.get(key).push(product('microsoft', row.productid, title, amounts));
   }
   return Object.fromEntries([...byMonth].map(([month, products]) => [month, groupByGame(products)]));
 }

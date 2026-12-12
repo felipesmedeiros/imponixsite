@@ -78,6 +78,7 @@
         <p class="metric-rate" id="earnings-detail">Our share after storefront fees. Estimates use standard rates.</p>
       </div>
       <div class="metric"><h2>Paid copies</h2><output id="units">—</output></div>
+      <div class="metric"><h2>Prepaid codes</h2><output id="prepaid">—</output></div>
       <div class="metric"><h2>Net copies</h2><output id="netUnits">—</output></div>
       <div class="metric">
         <h2>Refunds &amp; chargebacks</h2>
@@ -90,7 +91,7 @@
       <div class="panel-heading">
         <div><h2 id="trend-title">Sales by month</h2><p id="trend-description">Net sales before storefront fees, in USD.</p></div>
         <div class="trend-controls">
-          <label>Sales measure<select id="trend-metric"><option value="net">Net sales before fees</option><option value="earnings">Imponix earnings</option><option value="units">Paid copies</option></select></label>
+          <label>Sales measure<select id="trend-metric"><option value="net">Net sales before fees</option><option value="earnings">Imponix earnings</option><option value="units">Paid copies</option><option value="prepaid">Prepaid codes</option></select></label>
           <label>Group by<select id="trend-group"><option value="auto">Automatic</option><option value="day">Day</option><option value="month">Month</option></select></label>
         </div>
         <ul class="legend" id="trend-legend" aria-label="Storefront legend"><li class="steam" data-store="steam">Steam</li><li class="microsoft" data-store="microsoft">Xbox / Microsoft Store</li></ul>
@@ -105,8 +106,8 @@
         </div>
         <div class="table-scroll">
           <table aria-label="Sales breakdown">
-            <thead><tr><th id="breakdown-label" scope="col">Game</th><th scope="col">Net sales before fees</th><th scope="col">Imponix earnings</th><th scope="col">Paid copies</th><th scope="col">Net copies</th><th scope="col">Refunds</th></tr></thead>
-            <tbody id="breakdown"><tr><td class="empty" colspan="6">No sales reports imported.</td></tr></tbody>
+            <thead><tr><th id="breakdown-label" scope="col">Game</th><th scope="col">Net sales before fees</th><th scope="col">Imponix earnings</th><th scope="col">Paid copies</th><th scope="col">Prepaid codes</th><th scope="col">Net copies</th><th scope="col">Refunds</th></tr></thead>
+            <tbody id="breakdown"><tr><td class="empty" colspan="7">No sales reports imported.</td></tr></tbody>
           </table>
         </div>
       </section>

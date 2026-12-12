@@ -17,6 +17,7 @@ export const firstSalesMonth = firstSalesDay.slice(0, 7);
 
 export const metrics = {
   units: 'Paid copies',
+  prepaid: 'Prepaid codes',
   gross: 'Gross sales',
   refunds: 'Refunds & chargebacks',
   earnings: 'Imponix earnings',
@@ -25,9 +26,10 @@ export const metrics = {
 };
 
 export const metricKeys = Object.keys(metrics);
+const salesMetricKeys = metricKeys.filter(key => key !== 'prepaid');
 const estimateKeys = ['estimatedNet', 'estimatedEarnings'];
 const steamShare = 0.70;
-export const countMetric = key => key === 'units' || key === 'netUnits';
+export const countMetric = key => key === 'units' || key === 'netUnits' || key === 'prepaid';
 export const moneyScale = 10_000;
 export const nameKey = value => value.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\s]+/gu, '');
 export const isMonth = value => typeof value === 'string' && /^(?:20\d{2})-(?:0[1-9]|1[0-2])$/.test(value);
@@ -77,18 +79,27 @@ export function matchingGame(store, productId, productName) {
     ?.name ?? games.find(game => [nameKey(game.name), nameKey(game.name) + 'demo'].includes(name))?.name;
 }
 
+export const onlyPrepaidCodes = row => row.prepaid > 0 && row.units === 0 && row.gross === 0;
+
+function rowsForMetric(rows, key) {
+  if (key === 'prepaid') return rows.filter(row => row.store !== 'steam');
+  if (key === 'units' || key === 'gross') return rows;
+  return rows.filter(row => row[key] != null || !onlyPrepaidCodes(row));
+}
+
 export function sumMetrics(rows) {
-  const totals = Object.fromEntries(metricKeys.map(key => {
-    const values = rows.map(row => row[key] ?? null);
+  const totals = Object.fromEntries(salesMetricKeys.map(key => {
+    const values = rowsForMetric(rows, key).map(row => row[key] ?? null);
     return [key, values.length && values.every(value => value !== null)
       ? values.reduce((sum, value) => sum + value, 0) : null];
   }));
-  for (const key of estimateKeys) {
-    const covered = rows.filter(row => row[key] != null);
+  for (const key of [...estimateKeys, 'prepaid']) {
+    const applicable = rowsForMetric(rows, key);
+    const covered = applicable.filter(row => row[key] != null);
     if (!covered.length) continue;
     totals[key] = covered.reduce((sum, row) => sum + row[key], 0);
     const partial = key + 'Partial';
-    if (covered.length !== rows.length || covered.some(row => row[partial])) totals[partial] = true;
+    if (covered.length !== applicable.length || covered.some(row => row[partial])) totals[partial] = true;
   }
   return totals;
 }
@@ -107,23 +118,25 @@ export function salesWithEarnings(reports) {
 
 export function summarizeReportedMetrics(rows) {
   return Object.fromEntries(metricKeys.map(key => {
-    const values = rows.map(row => row[key]).filter(value => value != null);
+    const applicable = rowsForMetric(rows, key);
+    const values = applicable.map(row => row[key]).filter(value => value != null);
     return [key, {
       value: values.length ? values.reduce((sum, value) => sum + value, 0) : null,
       reported: values.length,
-      total: rows.length,
-      ...(rows.some(row => row.estimated?.[key]) && { estimated: true }),
-      ...(rows.some(row => row.partialEstimate?.[key]) && { partial: true }),
+      total: applicable.length,
+      ...(applicable.some(row => row.estimated?.[key]) && { estimated: true }),
+      ...(applicable.some(row => row[key + 'Partial'] || row.partialEstimate?.[key]) && { partial: true }),
     }];
   }));
 }
 
 export function refundShare(rows) {
-  const paired = rows.filter(row => row.gross != null && row.refunds != null);
+  const applicable = rowsForMetric(rows, 'refunds');
+  const paired = applicable.filter(row => row.gross != null && row.refunds != null);
   const gross = paired.reduce((sum, row) => sum + row.gross, 0);
   if (gross === 0) return null;
   const refunds = paired.reduce((sum, row) => sum + row.refunds, 0);
-  return { value: refunds / gross, gross, refunds, partial: paired.length < rows.length };
+  return { value: refunds / gross, gross, refunds, partial: paired.length < applicable.length };
 }
 
 export function groupByGame(products, gameFor = product => product.game) {
@@ -154,8 +167,11 @@ export function mergeSalesReports(reports) {
     for (const insight of sources['microsoft-insights'] ?? []) {
       const key = nameKey(insight.game);
       const row = rows.get(key) ?? { game: insight.game };
-      rows.set(key, { ...row, units: statement.get(key)?.units ?? insight.units ?? row.units,
-        gross: statement.get(key)?.gross ?? insight.gross ?? row.gross,
+      const paid = onlyPrepaidCodes(insight) ? row : insight;
+      rows.set(key, { ...row, units: statement.get(key)?.units ?? paid.units ?? row.units ?? insight.units,
+        gross: statement.get(key)?.gross ?? paid.gross ?? row.gross ?? insight.gross,
+        ...(insight.prepaid != null && { prepaid: insight.prepaid }),
+        ...(insight.prepaidPartial && { prepaidPartial: true }),
         ...(insight.estimatedNet != null && { estimatedNet: insight.estimatedNet }),
         ...(insight.estimatedEarnings != null && { estimatedEarnings: insight.estimatedEarnings }),
         ...(insight.estimatedNetPartial && { estimatedNetPartial: true }),
@@ -201,7 +217,7 @@ export function validateReport(value, { automatic = false } = {}) {
     if (!key || game.length > 120 || /[\u0000-\u001f\u007f]/.test(game)) throw new Error('Use a valid game name of up to 120 characters.');
     if (seen.has(key)) throw new Error(`Merge duplicate rows for ${game}.`);
     seen.add(key);
-    const metrics = Object.fromEntries(metricKeys.map(metric => {
+    const metrics = Object.fromEntries(salesMetricKeys.map(metric => {
       const number = row[metric] ?? null;
       const signed = ['earnings', 'netUnits', 'net'].includes(metric) || (apiReport && metric === 'refunds');
       if (number !== null && (!validNumber(number, countMetric(metric) ? 1e9 : 1e12) || (!signed && number < 0))) {
@@ -217,6 +233,11 @@ export function validateReport(value, { automatic = false } = {}) {
     }));
     if (Object.values(metrics).every(number => number === null)) throw new Error(`Enter a sales figure for ${game}.`);
     if (apiReport && kind === 'microsoft-insights') {
+      if (row.prepaid != null) {
+        if (!validNumber(row.prepaid, 1e9) || row.prepaid < 0) throw new Error('Check the prepaid codes for ' + game + '.');
+        metrics.prepaid = row.prepaid;
+        if (row.prepaidPartial === true) metrics.prepaidPartial = true;
+      }
       for (const key of estimateKeys) {
         const amount = row[key];
         if (amount == null) continue;

@@ -1,6 +1,6 @@
 import { downloadMicrosoftCsv } from './microsoft-sync.mjs';
 import { microsoftInsightsReports, microsoftXboxAcquisitionReports } from './report.mjs';
-import { games, groupByGame, nameKey } from './model.mjs';
+import { games, groupByGame, nameKey, onlyPrepaidCodes } from './model.mjs';
 import { readDailyMonths } from './sync-storage.mjs';
 import { fiveMinutes, oneDay, SalesSyncError, upstream, upstreamJson, utcMonth } from './sync-provider.mjs';
 
@@ -75,6 +75,7 @@ export async function syncMicrosoftInsights(db, row, config, now, fetcher = fetc
     payload.nextHistoryAt = now;
     payload.financeQueries = true;
   }
+  if (!payload.prepaidHistoryLoaded) payload.nextHistoryAt = now;
   const mode = reportId ? pendingMode ?? 'daily'
     : !payload.queryId || now >= (payload.nextHistoryAt ?? Infinity) ? 'daily' : 'hourly';
   try {
@@ -112,7 +113,7 @@ async function syncAcquisitions(db, config, now, fetcher, mode, payload, reportI
     payload[key] = queryId;
   }
   if (!reportId) {
-    const [report] = await call('ScheduledReport', { QueryId: queryId, ReportName: reportName, Description: 'Paid game acquisitions and gross sales.', executeNow: true });
+    const [report] = await call('ScheduledReport', { QueryId: queryId, ReportName: reportName, Description: 'Paid game acquisitions, prepaid codes and gross sales.', executeNow: true });
     if (!idPattern.test(report?.reportId ?? '')) throw new SalesSyncError('format');
     const pending = waiting({ ...payload, mode, reportId: report.reportId, requestedAt: now });
     const months = [utcMonth(now, -1), utcMonth(now)];
@@ -153,6 +154,7 @@ async function syncAcquisitions(db, config, now, fetcher, mode, payload, reportI
   const recentThrough = new Date(requestedAt).toISOString().slice(0, 10);
   const { daily, hourlyGames } = await mergeAcquisitions(db, incoming, months, mode, recentFrom, recentThrough, payload.hourlyGames);
   const reports = monthlyAcquisitions(daily, months);
+  if (mode === 'daily') payload.prepaidHistoryLoaded = true;
   if (mode === 'daily' || !payload.nextHistoryAt) payload.nextHistoryAt = now + oneDay;
   return { payload: { ...payload, hourlyGames }, reports, daily, complete: true, state: Object.keys(reports).length ? 'ready' : 'empty',
     nextAt: now + (mode === 'daily' || payload.nextHistoryAt <= now ? fiveMinutes : refreshInterval) };
@@ -235,7 +237,11 @@ async function mergeAcquisitions(db, incoming, months, mode, from, to, savedHour
       hourlyGames[day] = [...knownHourly];
       for (const row of historical) {
         const key = nameKey(row.game);
-        if (!combined.has(key)) combined.set(key, row);
+        const next = combined.get(key);
+        if (!next) combined.set(key, row);
+        else if (onlyPrepaidCodes(next) && row.units > 0) {
+          combined.set(key, { ...row, prepaid: next.prepaid, prepaidPartial: next.prepaidPartial });
+        }
       }
     } else if (day === to) {
       // The current day's hourly figures can lead the daily export. For closed

@@ -107,7 +107,7 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
   const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
   const incompleteDay = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
   let tokenCalls = 0, exportCalls = 0, steamCalls = 0, hourlyUnits = 3;
-  let hourlyPriorDay = false, dailyCorrection = false;
+  let hourlyPriorDay = false, dailyCorrection = false, hourlyCodeOnly = false;
   const runtime = new Miniflare({
     modules: modules.map(path => ({ type: 'ESModule', path: resolve(build, path) })),
     compatibilityDate: config.compatibility_date, compatibilityFlags: config.compatibility_flags,
@@ -189,7 +189,9 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
         `9P8B0VS2RP9N,NOEMA,Game,Paid,RETAIL,${today}T00:00:00Z,2,8.120032`,
         `9P8B0VS2RP9N,NOEMA,Game,Paid,RETAIL,${today}T01:00:00Z,${hourlyUnits},${hourlyUnits * 4.08}`,
         `9P8B0VS2RP9N,NOEMA,Game,Prepaid code,RETAIL,${today}T00:00:00Z,1,0`,
-        ...(hourlyPriorDay ? [`9P8B0VS2RP9N,NOEMA,Game,Paid,RETAIL,${yesterday}T23:00:00Z,7,28.56`] : []),
+        ...(hourlyPriorDay ? [hourlyCodeOnly
+          ? `9P8B0VS2RP9N,NOEMA,Game,Prepaid Code,RETAIL,${yesterday}T23:00:00Z,3,0`
+          : `9P8B0VS2RP9N,NOEMA,Game,Paid,RETAIL,${yesterday}T23:00:00Z,7,28.56`] : []),
       ].join('\n'));
       if (url.pathname.endsWith('/acquisitions.csv')) return new Response([
         'ProductId,TitleName,ProductTypeName,AcquisitionType,SandboxId,DateStamp,PurchaseQuantity,PurchasePriceUSDAmount,PurchaseTaxUSDAmount',
@@ -287,8 +289,11 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
     const insightsRefresh = await database.prepare("SELECT last_success, next_at FROM sales_sync_state WHERE store='microsoft-insights'").first();
     assert.equal(insightsRefresh.next_at - Date.parse(insightsRefresh.last_success), 60 * 60_000);
     const { daily: recent } = await (await get('reports?from=' + incompleteDay + '&to=' + today)).json();
-    assert.deepEqual(recent.filter(row => row.store === 'microsoft').map(row => [row.day, row.rows[0].units, row.rows[0].gross]),
-      [[today, 5, 203600]]);
+    assert.deepEqual(recent.filter(row => row.store === 'microsoft').map(row => [row.day, row.rows[0].units, row.rows[0].gross, row.rows[0].prepaid]),
+      [[today, 5, 203600, 1]]);
+    const currentReports = (await (await get('reports')).json()).reports;
+    const currentMicrosoft = currentReports.find(report => report.kind === 'microsoft-insights' && report.month === today.slice(0, 7));
+    assert.equal(currentMicrosoft.rows.find(row => row.game === 'NOEMA').prepaid, 1);
     const oldAfterHourly = await (await get('reports?from=' + day + '&to=' + day)).json();
     assert.deepEqual(oldAfterHourly.daily, daily);
 
@@ -313,5 +318,8 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
     assert.equal(corrected[today].units, 5, 'The daily export should preserve the newer hourly data for the current day.');
     const { count } = await database.prepare("SELECT json_array_length(payload,'$.chartChecks') AS count FROM sales_sync_state WHERE store='microsoft-insights'").first();
     assert.equal(count, null);
+    hourlyCodeOnly = true;
+    const withCodes = (await refreshAcquisitions())[yesterday];
+    assert.deepEqual([withCodes.prepaid, withCodes.units, withCodes.gross, withCodes.estimatedEarnings], [3, 4, 160000, 105000]);
   } finally { await runtime.dispose(); }
 });
