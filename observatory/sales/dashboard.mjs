@@ -248,30 +248,45 @@ function renderSalesTrend(sales, monthly, month, store, game) {
   renderTrend(dailySales, store, { from, to }, grouping, message);
 }
 
-function renderBreakdown(rows, title, selectedGame) {
+function renderBreakdown(rows, { game, store, through }) {
   const breakdown = $('breakdown');
-  $('breakdown-title').textContent = title || 'Sales by game';
-  $('breakdown-label').textContent = selectedGame ? 'Storefront' : 'Game';
-  $('breakdown-title').nextElementSibling.textContent = selectedGame
-    ? 'Sales by storefront for the selected game.'
-    : 'Select a game to see its storefront breakdown.';
+  const selected = games.find(entry => nameKey(entry.name) === game);
+  const heading = $('breakdown-title');
+  heading.textContent = game ? $('game').selectedOptions[0].textContent : 'Sales by game';
+  $('breakdown-label').textContent = game ? 'Storefront' : 'Game';
+  const description = heading.nextElementSibling;
+  description.textContent = game ? 'Sales by storefront for the selected game.' : 'Select a game to see its storefront breakdown.';
+  if (selected?.freeToPlay && (!store || store === 'steam')) {
+    const link = el('a', 'View Steamworks activity', 'game-link');
+    link.href = `https://partner.steampowered.com/app/details/${selected.steam[0]}/`;
+    link.target = '_blank';
+    link.rel = 'noreferrer';
+    description.replaceChildren('Free-to-play activity requires a separate Steamworks report. ', link);
+  }
   const groups = new Map();
+  for (const entry of game ? (selected ? [selected] : []) : games) {
+    const key = nameKey(entry.name);
+    for (const release of entry.releases) {
+      if (release.planned || release.day > through || (store && release.store !== store)) continue;
+      groups.set(game ? release.store : key, { title: game ? stores[release.store] : entry.name, rows: [], freeToPlay: entry.freeToPlay });
+    }
+  }
   for (const row of rows) {
-    const key = selectedGame ? row.store : nameKey(row.game);
-    if (!groups.has(key)) groups.set(key, { title: selectedGame ? stores[row.store] : row.game, rows: [] });
+    const key = game ? row.store : nameKey(row.game);
+    if (!groups.has(key)) groups.set(key, { title: game ? stores[row.store] : row.game, rows: [] });
     groups.get(key).rows.push(row);
   }
   if (!groups.size) {
     emptyTable(breakdown, 1 + dashboardMetrics.length, 'No sales reports for this selection.');
     return;
   }
-  const totals = [...groups].map(([key, group]) => ({ key, title: group.title, metrics: summarizeReportedMetrics(group.rows) }));
+  const totals = [...groups].map(([key, group]) => ({ key, ...group, metrics: summarizeReportedMetrics(group.rows) }));
   const salesValue = ({ metrics }) => metrics.net.value ?? metrics.earnings.value ?? -Infinity;
   totals.sort((a, b) => salesValue(b) - salesValue(a) || a.title.localeCompare(b.title));
   breakdown.replaceChildren(...totals.map(row => {
     const tr = el('tr'), label = el('th');
     label.scope = 'row';
-    if (selectedGame) label.textContent = row.title;
+    if (game) label.textContent = row.title;
     else {
       const button = el('button', row.title, 'game-link');
       button.type = 'button';
@@ -281,6 +296,9 @@ function renderBreakdown(rows, title, selectedGame) {
         $('game').focus();
       });
       label.append(button);
+    }
+    if (row.freeToPlay || !row.rows.length) {
+      label.append(el('small', row.freeToPlay ? 'Free to play' : 'No sales data for this period', 'breakdown-status'));
     }
     tr.append(label, ...dashboardMetrics.map(key => renderMetric(el('td'), key, row.metrics[key])));
     return tr;
@@ -345,7 +363,8 @@ function render() {
   const message = dateRange ? (rows.length ? rangeCoverage + ' ' + coverage : 'No daily or complete monthly reports match the selected dates.') : coverage;
   status('notice', dateRange || rows.length || !reports.length ? message : 'No sales reports match the selected filters.');
   renderSalesTrend(sales, monthly, month, store, game);
-  renderBreakdown(rows, game ? $('game').selectedOptions[0].textContent : '', game);
+  const through = dateRange?.to ?? (month && month < currentDay.slice(0, 7) ? salesMonthEnd(month) : currentDay);
+  renderBreakdown(rows, { game, store, through });
   renderPayouts(matching.filter(report => report.kind === 'payout' && (!dateRange || includesMonth(report.month, dateRange.from, dateRange.to))));
   renderSources(dateRange ? '' : month);
 }

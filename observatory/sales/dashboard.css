@@ -109,6 +109,7 @@ tbody th { font-weight: 600; }
 td { font-variant-numeric: tabular-nums; }
 .game-link { border: 0; padding: 0; background: none; color: var(--steam); text-align: left; text-underline-offset: .2em; }
 .game-link:hover { text-decoration: underline; }
+.breakdown-status { display: block; color: var(--muted); font-weight: 400; margin-top: 4px; }
 .empty { color: var(--muted); font-size: .9375rem; padding: 16px 0; }
 .panel p.empty { padding-bottom: 5px; }
 
