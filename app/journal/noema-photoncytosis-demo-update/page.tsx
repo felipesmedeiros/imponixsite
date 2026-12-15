@@ -2,15 +2,17 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { headers } from "next/headers";
+import noemaStores from "../../../content/noema/stores.json";
+import photonPressKit from "../../../content/photoncytosis/press-kit.json";
 import { ExternalLinkIcon } from "../../components/ExternalLinkIcon";
 import { JsonLd } from "../../components/JsonLd";
 import { SiteFooter } from "../../components/SiteFooter";
 import { SiteHeader } from "../../components/SiteHeader";
 import { createArticleJsonLd, createBreadcrumbJsonLd, createPageMetadata } from "../../lib/seo";
 
-const headline = "NOEMA is playable. Photoncytosis is next.";
+const headline = "The NOEMA demo and a preview of Photoncytosis";
 const postDescription =
-  "NOEMA's free demo is available on Steam now. Photoncytosis's demo is planned for October 2026, with both full games planned for Q1 2027.";
+  "Our October 2026 update on the NOEMA and Photoncytosis demos, with links to both full games.";
 const postPath = "/journal/noema-photoncytosis-demo-update";
 const postImage = "/journal/noema-photoncytosis-demo-update-og.png";
 const postImageAlt =
@@ -78,9 +80,9 @@ export default function NoemaPhotoncytosisDemoUpdatePage() {
             </p>
             <h1>{headline}</h1>
             <p className="journal-article__intro">
-              NOEMA&apos;s free demo is available on Steam now. Photoncytosis&apos;s
-              demo is planned for October 2026. Two very different worlds are
-              getting ready to share your screen.
+              In October 2026, we shared the NOEMA demo and previewed the
+              Photoncytosis demo. Both demos have since been retired, and the
+              full games are available now.
             </p>
             <figure className="journal-demos-hero-media">
               <Image
@@ -101,9 +103,9 @@ export default function NoemaPhotoncytosisDemoUpdatePage() {
           <aside className="journal-article-toc">
             <p>In this note</p>
             <nav aria-label="Journal sections">
-              <a href="#now-and-next"><span>01</span>Now and next</a>
-              <a href="#noema"><span>02</span>NOEMA: play the demo</a>
-              <a href="#photoncytosis"><span>03</span>Photoncytosis: this October</a>
+              <a href="#now-and-next"><span>01</span>The October update</a>
+              <a href="#noema"><span>02</span>NOEMA</a>
+              <a href="#photoncytosis"><span>03</span>Photoncytosis</a>
               <a href="#full-games"><span>04</span>The full games</a>
             </nav>
           </aside>
@@ -119,14 +121,9 @@ export default function NoemaPhotoncytosisDemoUpdatePage() {
                 hiding; the other invites you to watch a little life grow.
               </p>
               <p>
-                These are demos, not the full-game launches. Here is where
-                each project stands as of October 2, 2026.
+                On October 2, 2026, the NOEMA demo was live on Steam and the
+                Photoncytosis demo was planned for later that month.
               </p>
-              <dl className="journal-demo-schedule">
-                <div><dt>NOEMA demo</dt><dd>Available now on Steam</dd></div>
-                <div><dt>Photoncytosis demo</dt><dd>Planned for October 2026</dd></div>
-                <div><dt>Both full games</dt><dd>Planned for Q1 2027</dd></div>
-              </dl>
             </section>
 
             <section id="noema">
@@ -155,20 +152,23 @@ export default function NoemaPhotoncytosisDemoUpdatePage() {
                 <figcaption>NOEMA: an ordinary assignment at an unfamiliar terminal.</figcaption>
               </figure>
               <p>
-                The free demo is available on Steam now. If that quiet,
-                unsettling kind of mystery sounds like your thing, you can
-                step inside today. The full game is still in development.
+                The full game is available on Steam for Windows and Linux and
+                on Xbox Series X|S.
               </p>
               <div className="journal-article-actions">
                 <a
                   className="button button--ink"
-                  href="https://store.steampowered.com/app/5254450/NOEMA_Demo"
+                  href={noemaStores.steam}
                   target="_blank"
                   rel="noreferrer"
-                  data-track-label="Play NOEMA demo from Journal"
+                  data-track-label="Buy NOEMA on Steam from Journal"
                   data-track-placement="journal_noema_demo"
                 >
-                  Play the free NOEMA demo <ExternalLinkIcon />
+                  Buy NOEMA on Steam <ExternalLinkIcon />
+                </a>
+                <a className="text-link" href={noemaStores.xbox} target="_blank" rel="noreferrer"
+                  data-track-label="Buy NOEMA on Xbox from Journal" data-track-placement="journal_noema_demo">
+                  Buy on Xbox <ExternalLinkIcon />
                 </a>
                 <a className="text-link" href="/games/noema" data-track-placement="journal_noema_demo">
                   Explore NOEMA <span aria-hidden="true">&rarr;</span>
@@ -180,8 +180,8 @@ export default function NoemaPhotoncytosisDemoUpdatePage() {
               <span className="journal-article-body__index">03</span>
               <h2>Photoncytosis: a little life beside your work.</h2>
               <p>
-                Photoncytosis is a desktop-life simulation in development.
-                In the current prototype, its small organism feeds on the light of your screen, stores
+                Photoncytosis is a desktop-life simulation. Its small
+                organism feeds on the light of your screen, stores
                 energy cell by cell, and treats your everyday desktop as its
                 environment.
               </p>
@@ -200,15 +200,18 @@ export default function NoemaPhotoncytosisDemoUpdatePage() {
                   sizes="(max-width: 1000px) 100vw, 800px"
                   unoptimized
                 />
-                <figcaption>Photoncytosis development build: a closer look at the organism. The demo may look different.</figcaption>
+                <figcaption>A closer look at the organism in a Photoncytosis development build.</figcaption>
               </figure>
               <p>
-                The Photoncytosis demo is planned for October 2026. It will
-                offer an early look at this small desktop world. October is
-                the planned demo window, not the release of the full game.
+                The October demo offered an early look at this small desktop
+                world. The full game is available on Steam for Windows.
               </p>
               <div className="journal-article-actions">
-                <a className="button button--ink" href="https://photon.imponix.com" data-track-placement="journal_photoncytosis_demo">
+                <a className="button button--ink" href={photonPressKit.steam} target="_blank" rel="noreferrer"
+                  data-track-label="Buy Photoncytosis on Steam from Journal" data-track-placement="journal_photoncytosis_demo">
+                  Buy Photoncytosis on Steam <ExternalLinkIcon />
+                </a>
+                <a className="text-link" href="/games/photoncytosis" data-track-placement="journal_photoncytosis_demo">
                   Meet Photoncytosis <span aria-hidden="true">&rarr;</span>
                 </a>
               </div>
@@ -216,18 +219,15 @@ export default function NoemaPhotoncytosisDemoUpdatePage() {
 
             <section id="full-games">
               <span className="journal-article-body__index">04</span>
-              <h2>Demos first. Full games next.</h2>
+              <h2>The full games are out now.</h2>
               <p>
-                The full releases of both NOEMA and Photoncytosis are planned
-                for Q1 2027. The demos are a chance to meet these projects
-                before those full releases.
+                NOEMA launched on Xbox Series X|S on December 1, 2026. Both
+                games launched on Steam on December 14, 2026.
               </p>
               <p>
-                For now, the invitation is simple: try NOEMA, get to know
-                Photoncytosis, and tell us what stays with you. What felt
+                Tell us what stays with you after playing. What felt
                 intriguing? What was unclear? What made you want to look
-                closer? Those are the conversations we want to have while
-                these games are still taking shape.
+                closer?
               </p>
               <div className="journal-article-actions">
                 <a className="text-link" href="mailto:contact@imponix.com" data-track-placement="journal_demo_feedback">

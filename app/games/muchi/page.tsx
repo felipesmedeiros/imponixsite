@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
+import pressKit from "../../../content/muchi/press-kit.json";
 import { ExternalLinkIcon } from "../../components/ExternalLinkIcon";
 import { JsonLd } from "../../components/JsonLd";
 import { OtherGames } from "../../components/OtherGames";
@@ -9,8 +10,8 @@ import { SiteHeader } from "../../components/SiteHeader";
 import { createBreadcrumbJsonLd, createGameJsonLd, createPageMetadata } from "../../lib/seo";
 import { MuchiScreenshots } from "./MuchiScreenshots";
 
-const steamUrl = "https://store.steampowered.com/app/5473030/Muchi";
-const description = "Meet Muchi, a cozy free-to-play desktop pet coming to Windows in Q4 2026. Share snacks, play minigames, grow flowers, and enjoy a little company alongside your day. Wishlist on Steam.";
+const steamUrl = pressKit.steam;
+const description = "Meet Muchi, a cozy desktop pet available free on Steam for Windows. Share snacks, play minigames, grow flowers, and enjoy a little company alongside your day.";
 
 export const metadata: Metadata = createPageMetadata({
   path: "/games/muchi",
@@ -25,6 +26,7 @@ const gameJsonLd = {
     path: "/games/muchi",
     name: "Muchi",
     description,
+    datePublished: "2026-12-03",
     image: "/games/muchi/key-art.png",
     genre: ["Desktop companion", "Casual", "Life simulation"],
     operatingSystem: "Windows",
@@ -57,15 +59,15 @@ export default function MuchiPage() {
           </div>
           <div className="page-width muchi-hero__inner">
             <div className="muchi-hero__copy">
-              <p className="eyebrow"><T>Imponix Game 05 · Pre-release</T></p>
+              <p className="eyebrow"><T>Imponix Game 05 · Available now</T></p>
               <h1 id="muchi-title"><Image className="muchi-logo" src="/games/muchi/logo.png" alt="Muchi" width={1280} height={560} priority unoptimized /></h1>
               <p className="muchi-hero__tagline"><T>A little company for your day.</T></p>
-              <p className="game-hero__lede muchi-hero__lede"><T>A cozy desktop pet to share snacks, little games, and quiet moments with. Coming to Windows as a free-to-play game.</T></p>
+              <p className="game-hero__lede muchi-hero__lede"><T>{pressKit.shortDescription}</T></p>
               <div className="button-row">
-                <a className="button muchi-button" href={steamUrl} target="_blank" rel="noreferrer" data-track-label="Wishlist Muchi on Steam" data-track-placement="hero"><T>Wishlist on Steam</T> <ExternalLinkIcon /></a>
+                <a className="button muchi-button" href={steamUrl} target="_blank" rel="noreferrer" data-track-label="Play Muchi free on Steam" data-track-placement="hero"><T>Play free on Steam</T> <ExternalLinkIcon /></a>
                 <a className="text-link muchi-text-link" href="#media"><T>Screenshots</T> <span aria-hidden="true">→</span></a>
               </div>
-              <p className="muchi-hero__status"><T>Coming Q4 2026 · Free to play · Windows</T></p>
+              <p className="muchi-hero__status"><T>Free to play · Windows</T></p>
             </div>
           </div>
         </section>
@@ -111,21 +113,20 @@ export default function MuchiPage() {
           <div className="page-width">
             <div className="section-heading section-heading--split"><div><p className="eyebrow"><T>Screenshots</T></p><h2 id="muchi-media-title"><T>A little life on your desktop.</T></h2></div><p><T>Actual gameplay from the development build. Your own desktop stays the backdrop.</T></p></div>
             <MuchiScreenshots />
-            <p className="muchi-media__note"><T>Development screenshots. The final game may look different.</T></p>
           </div>
         </section>
 
         <section className="game-details muchi-details" id="details" aria-labelledby="muchi-details-title">
           <div className="page-width game-details__inner">
-            <div><p className="eyebrow"><T>Details</T></p><h2 id="muchi-details-title"><T>Coming Q4 2026</T></h2><p className="muchi-details__note"><T>Wishlist Muchi on Steam and get ready to welcome a little company to your desktop in Q4 2026.</T></p></div>
+            <div><p className="eyebrow"><T>Details</T></p><h2 id="muchi-details-title"><T>Available now</T></h2></div>
             <dl>
-              <div><dt><T>Status</T></dt><dd><T>Pre-release</T></dd></div>
+              <div><dt><T>Status</T></dt><dd><T>Released</T></dd></div>
               <div><dt><T>Pricing</T></dt><dd><T>Free to play</T></dd></div>
               <div><dt><T>Platform</T></dt><dd>Windows</dd></div>
               <div><dt><T>Genre</T></dt><dd><T>Cozy desktop pet</T></dd></div>
-              <div><dt><T>Release</T></dt><dd><T>Q4 2026</T></dd></div>
+              <div><dt><T>Release</T></dt><dd><T>December 3, 2026</T></dd></div>
             </dl>
-            <div className="button-stack"><a className="button muchi-button" href={steamUrl} target="_blank" rel="noreferrer" data-track-label="Wishlist Muchi on Steam" data-track-placement="details"><T>Wishlist on Steam</T> <ExternalLinkIcon /></a></div>
+            <div className="button-stack"><a className="button muchi-button" href={steamUrl} target="_blank" rel="noreferrer" data-track-label="Play Muchi free on Steam" data-track-placement="details"><T>Play free on Steam</T> <ExternalLinkIcon /></a></div>
           </div>
         </section>
         <OtherGames currentGame="muchi" />

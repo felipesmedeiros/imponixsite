@@ -6,7 +6,7 @@ import kit from "../../../../content/photoncytosis/press-kit.json";
 export const metadata: Metadata = createPageMetadata({
   path: "/games/photoncytosis/press-kit",
   title: "Photoncytosis Press Kit | Imponix Game Studio",
-  description: "Official Photoncytosis press kit: facts, descriptions, original screenshots, logos, key art, and teaser for the desktop life simulation. Demo available; full game planned for Q1 2027.",
+  description: "Official Photoncytosis press kit with facts, descriptions, original screenshots, logos, and key art for the desktop life simulation available on Steam for Windows.",
   image: kit.keyArt.src,
   imageAlt: kit.keyArt.alt,
 });

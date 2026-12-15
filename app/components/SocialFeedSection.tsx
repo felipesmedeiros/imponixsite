@@ -6,9 +6,8 @@ const tiktokProfileUrl = "https://www.tiktok.com/@imponixgames";
 const youtubeFeedUrl =
   "https://www.youtube.com/feeds/videos.xml?channel_id=UC172-GTwAfeTVIzeHFANxcg";
 
-// Keep localized NOEMA trailer uploads off the English-facing site feed. They
-// remain available on YouTube and can still be linked directly when needed.
-const excludedVideoIds = new Set(["ztbmWU9SkHg", "yDMEpxmxDtM"]);
+// Exclude localized NOEMA uploads and videos promoting the retired demos.
+const excludedVideoIds = new Set(["ztbmWU9SkHg", "yDMEpxmxDtM", "rmd-fx2RXoo", "O1pqoAop8VQ"]);
 
 type YouTubeVideo = {
   href: string;

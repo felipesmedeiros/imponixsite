@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
+import pressKit from "../../../content/photoncytosis/press-kit.json";
 import { ExternalLinkIcon } from "../../components/ExternalLinkIcon";
 import { JsonLd } from "../../components/JsonLd";
 import { OtherGames } from "../../components/OtherGames";
@@ -9,14 +10,14 @@ import { SiteHeader } from "../../components/SiteHeader";
 import { createBreadcrumbJsonLd, createGameJsonLd, createPageMetadata } from "../../lib/seo";
 import { PhotonScreenshots } from "./PhotonScreenshots";
 
-const steamUrl = "https://store.steampowered.com/app/5372120/Photoncytosis";
+const steamUrl = pressKit.steam;
 const description =
-  "Photoncytosis is a desktop-life simulation from Imponix Game Studio, with a demo available on Steam. A small organism feeds on screen light, stores energy cell by cell, and grows beside you. The full game is planned for Q1 2027.";
+  "Photoncytosis is a desktop-life simulation available on Steam for Windows. A small organism feeds on screen light, stores energy cell by cell, and grows beside you.";
 
 export const metadata: Metadata = {
   ...createPageMetadata({
     path: "/games/photoncytosis",
-    title: "Photoncytosis – Demo Available on Steam | Imponix",
+    title: "Photoncytosis – Available on Steam | Imponix",
     description,
     image: "/games/photoncytosis/key-art.png",
     imageAlt: "Photoncytosis illustrated key art: a branching pixel organism draws light from a desktop window",
@@ -28,6 +29,7 @@ const gameJsonLd = createGameJsonLd({
   path: "/games/photoncytosis",
   name: "Photoncytosis",
   description,
+  datePublished: "2026-12-14",
   image: "/games/photoncytosis/key-art.png",
   genre: ["Desktop life simulation", "Idle simulation"],
   operatingSystem: "Windows",
@@ -76,7 +78,7 @@ export default function PhotoncytosisPage() {
           />
           <div className="page-width photon-hero__inner">
             <div className="photon-hero__copy">
-              <p className="eyebrow photon-eyebrow"><T>Imponix Game 04 · Demo available</T></p>
+              <p className="eyebrow photon-eyebrow"><T>Imponix Game 04 · Available now</T></p>
               <h1 id="photon-title">
                 <Image
                   className="photon-logo photon-logo--hero"
@@ -93,10 +95,10 @@ export default function PhotoncytosisPage() {
                 <T>A tiny organism feeds on screen light and grows while you work.</T>
               </p>
               <div className="button-row">
-                <a className="button photon-button" href={steamUrl} target="_blank" rel="noreferrer" data-track-label="Wishlist Photoncytosis on Steam" data-track-placement="hero"><T>Wishlist on Steam</T> <ExternalLinkIcon /></a>
+                <a className="button photon-button" href={steamUrl} target="_blank" rel="noreferrer" data-track-label="Buy Photoncytosis on Steam" data-track-placement="hero"><T>Buy on Steam</T> <ExternalLinkIcon /></a>
                 <a className="text-link photon-text-link" href="#media"><T>Screenshots</T> <span aria-hidden="true">↓</span></a>
               </div>
-              <p className="photon-hero__status"><T>Demo available · Full game Q1 2027</T></p>
+              <p className="photon-hero__status"><T>Available on Steam for Windows</T></p>
             </div>
           </div>
         </section>
@@ -104,7 +106,6 @@ export default function PhotoncytosisPage() {
         <nav className="game-local-nav game-local-nav--photon" aria-label="Photoncytosis sections">
           <div className="page-width">
             <a href="#idea"><T>The idea</T></a>
-            <a href="#watch"><T>Watch</T></a>
             <a href="#life"><T>Gameplay</T></a>
             <a href="#media"><T>Screenshots</T></a>
             <a href="#details"><T>Details</T></a>
@@ -115,43 +116,12 @@ export default function PhotoncytosisPage() {
           <div>
             <p className="eyebrow photon-eyebrow"><T>A different kind of desktop companion</T></p>
             <h2><T>A living experiment, alongside your everyday work.</T></h2>
-            <p><T>Photoncytosis is a desktop-life simulation in development. A soft-bodied creature takes the light and colour of your screen as its environment, turning everyday computer use into a habitat you can watch change.</T></p>
+            <p><T>{pressKit.paragraphs[0]}</T></p>
           </div>
           <figure className="photon-intro__screen">
             <Image src="/games/photoncytosis/screenshot3.png" alt="Photoncytosis cell details and microscope beside the organism controls" width={2560} height={1440} sizes="(max-width: 1000px) 100vw, 55vw" unoptimized />
             <figcaption><T>Every cell has a story</T></figcaption>
           </figure>
-        </section>
-
-        <section className="gsc-video photon-video" id="watch" aria-labelledby="photon-video-title">
-          <div className="page-width">
-            <div className="gsc-video__header">
-              <div>
-                <p className="eyebrow"><T>See the organism in action</T></p>
-                <h2 id="photon-video-title"><T>Your desktop is its habitat.</T></h2>
-              </div>
-              <p><T>A tiny organism feeds on screen light and grows while you work.</T></p>
-            </div>
-            <div className="gsc-video__frame">
-              <iframe
-                src="https://www.youtube-nocookie.com/embed/O1pqoAop8VQ?rel=0"
-                title="Photoncytosis — A Tiny Life on Your Desktop | Teaser"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                allowFullScreen
-                loading="lazy"
-              />
-            </div>
-            <a
-              className="text-link gsc-video__link"
-              href="https://youtu.be/O1pqoAop8VQ"
-              target="_blank"
-              rel="noreferrer"
-              data-track-label="Watch Photoncytosis teaser on YouTube"
-              data-track-placement="photoncytosis_video"
-            >
-              <T>Watch on YouTube</T> <ExternalLinkIcon />
-            </a>
-          </div>
         </section>
 
         <section className="photon-life" id="life" aria-labelledby="photon-life-title">
@@ -182,7 +152,7 @@ export default function PhotoncytosisPage() {
               <p><T>Inspect individual cells under the microscope, guide research in the mutation tree, and let the organism make your desktop its habitat.</T></p>
             </div>
             <PhotonScreenshots />
-            <p className="photon-prototype__note"><T>Development interface shown. The final game may look different.</T></p>
+            <p className="photon-prototype__note"><T>Screenshots from a development build.</T></p>
           </div>
         </section>
 
@@ -190,16 +160,16 @@ export default function PhotoncytosisPage() {
           <div className="page-width game-details__inner">
             <div>
               <p className="eyebrow photon-eyebrow"><T>Details</T></p>
-              <h2><T>Still growing</T></h2>
+              <h2><T>Available now</T></h2>
             </div>
             <dl>
-              <div><dt><T>Status</T></dt><dd><T>Demo available</T></dd></div>
-              <div><dt><T>Release</T></dt><dd><T>Q1 2027</T></dd></div>
+              <div><dt><T>Status</T></dt><dd><T>Released</T></dd></div>
+              <div><dt><T>Release</T></dt><dd><T>December 14, 2026</T></dd></div>
               <div><dt><T>Genre</T></dt><dd><T>Desktop life simulation</T></dd></div>
               <div><dt><T>Platform</T></dt><dd>Windows</dd></div>
             </dl>
             <div className="button-stack">
-              <a className="button photon-button" href={steamUrl} target="_blank" rel="noreferrer" data-track-label="Wishlist Photoncytosis on Steam" data-track-placement="details"><T>Wishlist on Steam</T> <ExternalLinkIcon /></a>
+              <a className="button photon-button" href={steamUrl} target="_blank" rel="noreferrer" data-track-label="Buy Photoncytosis on Steam" data-track-placement="details"><T>Buy on Steam</T> <ExternalLinkIcon /></a>
               {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Use browser navigation while Vinext's client Link handler is broken. */}
               <a className="button photon-button" href="/#games"><T>Explore our games</T> <span aria-hidden="true">→</span></a>
             </div>

@@ -4,15 +4,19 @@ NOEMA — FACTSHEET
 Title: NOEMA
 Developer: Imponix Game Studio
 Publisher: Imponix Game Studio
-Release window: Q1 2027
-Platforms: Windows and Linux
+Xbox release: December 1, 2026
+Steam release: December 14, 2026
+Platforms: Windows, Linux, and Xbox Series X|S
 Genre: Psychological horror, narrative
 Players: Single-player
-Price: To be announced
+Price: Paid
 Steam App ID: 5253880
 
 Steam:
 https://store.steampowered.com/app/5253880/NOEMA/
+
+Xbox:
+https://www.xbox.com/games/store/noema/9p8b0vs2rp9n
 
 Official trailer:
 https://youtu.be/N-IJlV005Vc

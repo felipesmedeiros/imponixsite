@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import Image from "next/image";
+import muchiPressKit from "../content/muchi/press-kit.json";
+import noemaStores from "../content/noema/stores.json";
+import photonPressKit from "../content/photoncytosis/press-kit.json";
 import { ExternalLinkIcon } from "./components/ExternalLinkIcon";
 import { JsonLd } from "./components/JsonLd";
 import { T } from "./components/LanguageProvider";
@@ -12,7 +15,7 @@ export const metadata: Metadata = createPageMetadata({
   path: "/",
   title: "Imponix Game Studio | Independent Games & Desktop Companions",
   description:
-    "Discover Game Store Chronicle, NOEMA, Veil of Shadows, Photoncytosis, and Muchi from Imponix Game Studio. Meet Muchi, our upcoming free-to-play desktop pet.",
+    "Discover Game Store Chronicle, NOEMA, Veil of Shadows, Photoncytosis, and Muchi from Imponix Game Studio. Play Muchi free on Steam and find NOEMA on Steam and Xbox.",
 });
 
 export default function Home() {
@@ -113,7 +116,7 @@ export default function Home() {
 
           <article className="game-portal game-portal--noema">
             <div className="game-portal__copy">
-              <p className="game-portal__number"><T>02 / Psychological horror · Demo available</T></p>
+              <p className="game-portal__number"><T>02 / Psychological horror · Available now</T></p>
               <Image
                 className="noema-title-lockup noema-title-lockup--portal"
                 src="/games/noema/library-logo.png"
@@ -123,17 +126,20 @@ export default function Home() {
               />
               <p className="game-portal__tagline"><T>Routine becomes ritual. Pay attention.</T></p>
               <p className="game-portal__description">
-                <T>Take your place at an unfamiliar terminal, decode the signals, and discover what the work is trying to hide.</T>
+                <T>NOEMA is a quiet psychological horror experience set entirely inside an unfamiliar computer terminal.</T>
               </p>
               <div className="button-row">
                 <a
                   className="button noema-button"
-                  href="https://store.steampowered.com/app/5254450/NOEMA_Demo"
+                  href={noemaStores.steam}
                   target="_blank"
                   rel="noreferrer"
-                  data-track-label="Play NOEMA demo on Steam"
+                  data-track-label="Buy NOEMA on Steam"
                 >
-                  <T>Play the free demo</T> <ExternalLinkIcon />
+                  <T>Buy on Steam</T> <ExternalLinkIcon />
+                </a>
+                <a className="text-link noema-text-link" href={noemaStores.xbox} target="_blank" rel="noreferrer" data-track-label="Buy NOEMA on Xbox">
+                  <T>Buy on Xbox</T> <ExternalLinkIcon />
                 </a>
                 <a className="text-link noema-text-link" href="/games/noema">
                   <T>Explore NOEMA</T> <span aria-hidden="true">→</span>
@@ -192,7 +198,7 @@ export default function Home() {
 
           <article className="game-portal game-portal--photon">
             <div className="game-portal__copy">
-              <p className="game-portal__number"><T>04 / Desktop life simulation · Demo available</T></p>
+              <p className="game-portal__number"><T>04 / Desktop life simulation · Available now</T></p>
               <Image
                 className="photon-logo photon-logo--portal"
                 src="/games/photoncytosis/logo-retrotronic.svg"
@@ -204,8 +210,8 @@ export default function Home() {
               <p className="game-portal__tagline"><T>A little life, living in the light of your screen.</T></p>
               <p className="game-portal__description"><T>Watch a tiny organism feed on desktop light, grow specialized cells, and make your everyday screen its habitat.</T></p>
               <div className="button-row">
-                <a className="button photon-button" href="https://store.steampowered.com/app/5372120/Photoncytosis" target="_blank" rel="noreferrer" data-track-label="Wishlist Photoncytosis on Steam" data-track-placement="home_photon_card"><T>Wishlist on Steam</T> <ExternalLinkIcon /></a>
-                <a className="text-link photon-text-link" href="https://photon.imponix.com"><T>Meet the organism</T> <span aria-hidden="true">→</span></a>
+                <a className="button photon-button" href={photonPressKit.steam} target="_blank" rel="noreferrer" data-track-label="Buy Photoncytosis on Steam" data-track-placement="home_photon_card"><T>Buy on Steam</T> <ExternalLinkIcon /></a>
+                <a className="text-link photon-text-link" href="/games/photoncytosis"><T>Meet the organism</T> <span aria-hidden="true">→</span></a>
               </div>
             </div>
             <div className="photon-portal-art">
@@ -214,11 +220,14 @@ export default function Home() {
           </article>
           <article className="game-portal game-portal--muchi">
             <div className="game-portal__copy">
-              <p className="game-portal__number"><T>05 / Cozy desktop pet · Coming to Steam</T></p>
+              <p className="game-portal__number"><T>05 / Cozy desktop pet · Free to play</T></p>
               <Image className="muchi-logo" src="/games/muchi/logo.png" alt="Muchi" width={1280} height={560} unoptimized />
               <p className="game-portal__tagline"><T>A little company for your day.</T></p>
-              <p className="game-portal__description"><T>Share snacks, play little games, and grow flowers with a cozy desktop companion. Muchi is coming to Windows as a free-to-play game.</T></p>
-              <div className="button-row"><a className="button muchi-button" href="https://muchi.imponix.com" data-track-placement="home_muchi_card"><T>Meet Muchi</T> <span aria-hidden="true">→</span></a><a className="text-link muchi-text-link" href="https://muchi.imponix.com#media"><T>Screenshots</T> <span aria-hidden="true">→</span></a></div>
+              <p className="game-portal__description"><T>Share snacks, play little games, and grow flowers with a cozy desktop companion.</T></p>
+              <div className="button-row">
+                <a className="button muchi-button" href={muchiPressKit.steam} target="_blank" rel="noreferrer" data-track-label="Play Muchi free on Steam" data-track-placement="home_muchi_card"><T>Play free on Steam</T> <ExternalLinkIcon /></a>
+                <a className="text-link muchi-text-link" href="/games/muchi"><T>Meet Muchi</T> <span aria-hidden="true">→</span></a>
+              </div>
             </div>
             <div className="muchi-portal-art"><Image src="/games/muchi/hero.png" alt="Official Muchi artwork showing the cheerful desktop pet peeking over a window in warm sunlight" fill sizes="(max-width: 1000px) 100vw, 55vw" unoptimized /></div>
           </article>

@@ -4,7 +4,7 @@
   "website": "https://muchi.imponix.com",
   "steam": "https://store.steampowered.com/app/5473030/Muchi",
   "tagline": "A little company for your day.",
-  "shortDescription": "A cozy desktop pet to share snacks, little games, and quiet moments with. Coming to Windows as a free-to-play game.",
+  "shortDescription": "A cozy desktop pet to share snacks, little games, and quiet moments with.",
   "paragraphs": [
     "Meet Muchi, a desktop companion who wanders, plays, and rests alongside your day. A short break between emails or everyday tasks can become a little moment together.",
     "No rush, no pressure. Share some affection, enjoy a quick game, or let him rest while you do your own thing.",
@@ -13,8 +13,8 @@
   "facts": [
     ["Developer", "Imponix Game Studio"],
     ["Publisher", "Imponix Game Studio"],
-    ["Status", "Pre-release"],
-    ["Release", "Q4 2026"],
+    ["Status", "Released"],
+    ["Release", "December 3, 2026"],
     ["Platform", "Windows"],
     ["Genre", "Cozy desktop pet"],
     ["Pricing", "Free to play"],

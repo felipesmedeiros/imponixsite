@@ -19,9 +19,9 @@ export function renderPressDocuments(kit) {
     "Press contact: contact@imponix.com",
   ].join("\n");
   return {
-    "factsheet-en.txt": `${kit.name} — Factsheet (English)\n\n${kit.facts.map(([term, value]) => `${term}: ${value}`).join("\n")}\n\nRelease windows refer to the planned full-game release.\n\n${links}\n`,
+    "factsheet-en.txt": `${kit.name} — Factsheet (English)\n\n${kit.facts.map(([term, value]) => `${term}: ${value}`).join("\n")}\n\n${links}\n`,
     "descriptions-en.txt": `${kit.name} — Descriptions (English)\n\n${kit.tagline}\n\nShort description\n\n${kit.shortDescription}\n\nFull description\n\n${kit.paragraphs.join("\n\n")}\n\nHighlights\n\n${kit.highlights.map(({ title, text }) => `${title}\n${text}`).join("\n\n")}\n`,
-    "README-en.txt": `${kit.name} — Official press materials\n\nEnglish factsheet and descriptions, plus original logos, key art, and development screenshots.\n\nUse these assets for editorial coverage, videos, and creator features. Please preserve logo proportions and colors. Screenshots show development gameplay; the final game may look different.\n\nImponix is a two-person independent game studio working between Montréal, Québec, Canada, and Fortaleza, Ceará, Brazil.\n\n${links}\n`,
+    "README-en.txt": `${kit.name} — Official press materials\n\nEnglish factsheet and descriptions, plus original logos, key art, and development screenshots.\n\nUse these assets for editorial coverage, videos, and creator features. Please preserve logo proportions and colors.\n\nImponix is a two-person independent game studio working between Montréal, Québec, Canada, and Fortaleza, Ceará, Brazil.\n\n${links}\n`,
   };
 }
 

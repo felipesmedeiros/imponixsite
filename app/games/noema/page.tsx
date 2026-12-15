@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
+import stores from "../../../content/noema/stores.json";
 import { ExternalLinkIcon } from "../../components/ExternalLinkIcon";
 import { JsonLd } from "../../components/JsonLd";
 import { OtherGames } from "../../components/OtherGames";
@@ -9,11 +10,13 @@ import { SiteHeader } from "../../components/SiteHeader";
 import { createBreadcrumbJsonLd, createGameJsonLd, createPageMetadata } from "../../lib/seo";
 
 const pageDescription =
-  "NOEMA is a quiet psychological horror experience set entirely inside an unfamiliar computer terminal. Play the free demo on Steam; the full game is planned for Q1 2027.";
+  "NOEMA is a quiet psychological horror experience set entirely inside an unfamiliar computer terminal. Available on Steam for Windows and Linux and on Xbox Series X|S.";
+const trailerId = "N-IJlV005Vc";
+const trailerUrl = `https://www.youtube.com/watch?v=${trailerId}`;
 
 export const metadata: Metadata = createPageMetadata({
   path: "/games/noema",
-  title: "NOEMA – Free Demo Available on Steam | Imponix",
+  title: "NOEMA – Available on Steam and Xbox | Imponix",
   description: pageDescription,
   image: "/games/noema/main-capsule.png",
   imageAlt: "The NOEMA terminal and its luminous signal mark",
@@ -24,11 +27,14 @@ const gameJsonLd = createGameJsonLd({
   name: "NOEMA",
   description: pageDescription,
   image: "/games/noema/main-capsule.png",
+  datePublished: stores.xboxReleaseDate,
+  gamePlatform: ["PC", "Xbox Series X|S"],
   genre: ["Psychological horror", "Narrative"],
   operatingSystem: ["Windows", "Linux"],
   sameAs: [
-    "https://store.steampowered.com/app/5253880/NOEMA/",
-    "https://www.youtube.com/watch?v=rmd-fx2RXoo",
+    stores.steam,
+    stores.xbox,
+    trailerUrl,
   ],
 });
 
@@ -98,7 +104,7 @@ export default function NoemaPage() {
           <div className="noema-hero__background" aria-hidden="true" />
           <div className="page-width noema-hero__inner">
             <div className="noema-hero__copy">
-              <p className="eyebrow noema-eyebrow"><T>Free demo available · Full game planned for Q1 2027</T></p>
+              <p className="eyebrow noema-eyebrow"><T>Available on Steam and Xbox</T></p>
               <Image
                 className="noema-title-lockup"
                 src="/games/noema/library-logo.png"
@@ -114,15 +120,15 @@ export default function NoemaPage() {
               <div className="button-row">
                 <a
                   className="button noema-button"
-                  href="https://store.steampowered.com/app/5254450/NOEMA_Demo"
+                  href={stores.steam}
                   target="_blank"
                   rel="noreferrer"
-                  data-track-label="Play NOEMA demo on Steam"
+                  data-track-label="Buy NOEMA on Steam"
                 >
-                  <T>Play the free demo</T> <ExternalLinkIcon />
+                  <T>Buy on Steam</T> <ExternalLinkIcon />
                 </a>
-                <a className="text-link noema-text-link" href="https://store.steampowered.com/app/5253880/NOEMA/" target="_blank" rel="noreferrer" data-track-label="Wishlist NOEMA on Steam">
-                  <T>Wishlist the full game</T> <ExternalLinkIcon />
+                <a className="button noema-button" href={stores.xbox} target="_blank" rel="noreferrer" data-track-label="Buy NOEMA on Xbox">
+                  <T>Buy on Xbox</T> <ExternalLinkIcon />
                 </a>
               </div>
             </div>
@@ -169,8 +175,8 @@ export default function NoemaPage() {
             </div>
             <div className="noema-trailer__frame">
               <iframe
-                src="https://www.youtube-nocookie.com/embed/rmd-fx2RXoo?rel=0"
-                title="NOEMA official trailer"
+                src={`https://www.youtube-nocookie.com/embed/${trailerId}?rel=0`}
+                title="NOEMA announcement trailer"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 allowFullScreen
                 loading="lazy"
@@ -178,7 +184,7 @@ export default function NoemaPage() {
             </div>
             <a
               className="text-link noema-text-link noema-trailer__link"
-              href="https://www.youtube.com/watch?v=rmd-fx2RXoo"
+              href={trailerUrl}
               target="_blank"
               rel="noreferrer"
             >
@@ -258,21 +264,24 @@ export default function NoemaPage() {
         <section className="noema-details" id="details">
           <div className="page-width noema-details__inner">
             <div>
-              <p className="eyebrow noema-eyebrow"><T>Demo available now</T></p>
+              <p className="eyebrow noema-eyebrow"><T>Available now</T></p>
               <h2><T>Keep working.</T></h2>
               <p>
-                <T>Step inside the terminal today with the free Steam demo. The full game is planned for Q1 2027.</T>
+                <T>Step inside the terminal on Windows, Linux, or Xbox Series X|S.</T>
               </p>
             </div>
             <dl>
-              <div><dt><T>Status</T></dt><dd><T>Demo available · Full game Q1 2027</T></dd></div>
+              <div><dt><T>Status</T></dt><dd><T>Released</T></dd></div>
               <div><dt><T>Genre</T></dt><dd><T>Psychological horror / narrative</T></dd></div>
-              <div><dt><T>Platform</T></dt><dd>PC · Windows + Linux</dd></div>
+              <div><dt><T>Platforms</T></dt><dd>Windows · Linux · Xbox Series X|S</dd></div>
               <div><dt><T>Players</T></dt><dd><T>Single-player</T></dd></div>
             </dl>
             <div className="noema-details__actions">
-              <a className="button noema-button" href="https://store.steampowered.com/app/5254450/NOEMA_Demo" target="_blank" rel="noreferrer" data-track-label="Play NOEMA demo on Steam">
-                <T>Play the free demo</T> <ExternalLinkIcon />
+              <a className="button noema-button" href={stores.steam} target="_blank" rel="noreferrer" data-track-label="Buy NOEMA on Steam">
+                <T>Buy on Steam</T> <ExternalLinkIcon />
+              </a>
+              <a className="button noema-button" href={stores.xbox} target="_blank" rel="noreferrer" data-track-label="Buy NOEMA on Xbox">
+                <T>Buy on Xbox</T> <ExternalLinkIcon />
               </a>
               <a className="text-link noema-text-link" href="/games/noema/press-kit" data-track-event="press_kit_click" data-track-placement="noema_details">
                 <T>Open press kit</T> <b aria-hidden="true">→</b>

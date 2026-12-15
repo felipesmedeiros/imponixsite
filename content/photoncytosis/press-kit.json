@@ -3,22 +3,21 @@
   "name": "Photoncytosis",
   "website": "https://photon.imponix.com",
   "steam": "https://store.steampowered.com/app/5372120/Photoncytosis",
-  "trailer": "https://www.youtube.com/watch?v=O1pqoAop8VQ",
   "tagline": "Your desktop is its habitat.",
   "shortDescription": "A tiny organism feeds on screen light and grows while you work.",
   "paragraphs": [
-    "Photoncytosis is a desktop-life simulation in development. A soft-bodied creature takes the light and colour of your screen as its environment, turning everyday computer use into a habitat you can watch change.",
+    "Photoncytosis is a desktop-life simulation. A soft-bodied creature takes the light and colour of your screen as its environment, turning everyday computer use into a habitat you can watch change.",
     "Bright pixels on your screen feed the organism. Each cell holds its own energy, making the desktop more than a backdrop.",
     "Inspect individual cells under the microscope, guide research in the mutation tree, and let the organism make your desktop its habitat."
   ],
   "facts": [
     ["Developer", "Imponix Game Studio"],
     ["Publisher", "Imponix Game Studio"],
-    ["Status", "Demo available"],
-    ["Release", "Q1 2027"],
+    ["Status", "Released"],
+    ["Release", "December 14, 2026"],
     ["Platform", "Windows"],
     ["Genre", "Desktop life simulation"],
-    ["Pricing", "To be announced"],
+    ["Pricing", "Paid"],
     ["Steam App ID", "5372120"]
   ],
   "highlights": [

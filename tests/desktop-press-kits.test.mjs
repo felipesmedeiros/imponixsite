@@ -21,8 +21,8 @@ for (const slug of pressKitSlugs) {
     }
     const factsheet = strFromU8(files["factsheet-en.txt"]);
     const expected = slug === "muchi"
-      ? ["Release: Q4 2026", "Status: Pre-release", "Pricing: Free to play", "Steam App ID: 5473030"]
-      : ["Release: Q1 2027", "Status: Demo available", "Pricing: To be announced", "Steam App ID: 5372120"];
+      ? ["Release: December 3, 2026", "Status: Released", "Pricing: Free to play", "Steam App ID: 5473030"]
+      : ["Release: December 14, 2026", "Status: Released", "Pricing: Paid", "Steam App ID: 5372120"];
     for (const fact of expected) assert.ok(factsheet.includes(fact), fact);
     assert.ok(factsheet.includes(`Website: ${kit.website}`));
     for (const name of ["factsheet-en.txt", "descriptions-en.txt", "README-en.txt"]) {

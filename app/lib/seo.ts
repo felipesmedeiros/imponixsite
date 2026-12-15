@@ -110,6 +110,7 @@ export const websiteJsonLd = {
 type GameJsonLdOptions = {
   datePublished?: string;
   description: string;
+  gamePlatform?: string | string[];
   genre: string[];
   image: string;
   name: string;
@@ -121,6 +122,7 @@ type GameJsonLdOptions = {
 export function createGameJsonLd({
   datePublished,
   description,
+  gamePlatform = "PC",
   genre,
   image,
   name,
@@ -137,7 +139,7 @@ export function createGameJsonLd({
     description,
     image: absoluteUrl(image),
     genre,
-    gamePlatform: "PC",
+    gamePlatform,
     operatingSystem,
     playMode: "SinglePlayer",
     applicationCategory: "Game",

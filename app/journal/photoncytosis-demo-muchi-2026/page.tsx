@@ -1,22 +1,22 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import { headers } from "next/headers";
+import muchiPressKit from "../../../content/muchi/press-kit.json";
+import photonPressKit from "../../../content/photoncytosis/press-kit.json";
 import { ExternalLinkIcon } from "../../components/ExternalLinkIcon";
 import { JsonLd } from "../../components/JsonLd";
 import { SiteFooter } from "../../components/SiteFooter";
 import { SiteHeader } from "../../components/SiteHeader";
 import { createArticleJsonLd, createBreadcrumbJsonLd, createPageMetadata } from "../../lib/seo";
 
-const headline = "Photoncytosis is playable. Muchi is coming this year.";
-const postDescription = "The Photoncytosis demo is available on Steam now. Muchi, our cozy free-to-play desktop pet, will arrive on Windows before the end of 2026. Wishlist Muchi on Steam.";
+const headline = "The Photoncytosis demo and a first look at Muchi";
+const postDescription = "Our October 2026 Photoncytosis demo update and Muchi preview, with links to both full games on Steam.";
 const postPath = "/journal/photoncytosis-demo-muchi-2026";
 const postImage = "/journal/photoncytosis-demo-muchi-2026-og.png";
 const postImageAlt = "Editorial illustration pairing Photoncytosis’s branching teal pixel organism with Muchi, the cream-and-apricot desktop pet, beside two desktop windows.";
 const publishedTime = "2026-10-22T00:00:00-04:00";
 const imageWidth = 1774;
 const imageHeight = 887;
-const photonDemoUrl = "https://store.steampowered.com/app/5372510/Photoncytosis_Demo/";
-const muchiSteamUrl = "https://store.steampowered.com/app/5473030/Muchi";
 
 export async function generateMetadata(): Promise<Metadata> {
   const requestHeaders = process.env.IMPONIX_BUILD_TARGET === "static"
@@ -73,10 +73,9 @@ export default function PhotoncytosisMuchiUpdatePage() {
             <p className="eyebrow eyebrow--blue">Studio update / <time dateTime="2026-10-22">October 22, 2026</time></p>
             <h1>{headline}</h1>
             <p className="journal-article__intro">
-              The Photoncytosis demo is available on Steam now. Muchi, our cozy
-              desktop pet, will arrive before the end of 2026 as a free-to-play
-              game for Windows. One little desktop world is ready to explore;
-              another will be joining it soon.
+              In October 2026, we shared the Photoncytosis demo and introduced
+              Muchi, our free-to-play desktop pet. The demo has since been
+              retired, and both full games are available on Steam for Windows.
             </p>
             <figure className="journal-demos-hero-media">
               <Image src={postImage} alt={postImageAlt} width={imageWidth} height={imageHeight}
@@ -91,8 +90,8 @@ export default function PhotoncytosisMuchiUpdatePage() {
             <p>In this note</p>
             <nav aria-label="Journal sections">
               <a href="#now-and-next"><span>01</span>Now and next</a>
-              <a href="#photoncytosis"><span>02</span>Photoncytosis: play now</a>
-              <a href="#muchi"><span>03</span>Muchi: before year’s end</a>
+              <a href="#photoncytosis"><span>02</span>Photoncytosis</a>
+              <a href="#muchi"><span>03</span>Muchi</a>
               <a href="#stay-in-touch"><span>04</span>Come spend a little time</a>
             </nav>
           </aside>
@@ -102,15 +101,12 @@ export default function PhotoncytosisMuchiUpdatePage() {
               <span className="journal-article-body__index">01</span>
               <h2>A little life alongside your day.</h2>
               <p>
-                We have two pieces of news from our little studio: you can now
-                try Photoncytosis, and Muchi will be with you before the year is
-                out. Both projects make room for something small beside your
-                everyday tasks, each in its own way.
+                Both games make room for something small beside your everyday
+                tasks, each in its own way.
               </p>
               <dl className="journal-demo-schedule">
-                <div><dt>Photoncytosis demo</dt><dd>Available now on Steam</dd></div>
-                <div><dt>Muchi full game</dt><dd>Coming Q4 2026 · Free to play · Windows</dd></div>
-                <div><dt>Photoncytosis full game</dt><dd>Planned for Q1 2027</dd></div>
+                <div><dt>Muchi</dt><dd>Released December 3, 2026 · Free to play</dd></div>
+                <div><dt>Photoncytosis</dt><dd>Released December 14, 2026</dd></div>
               </dl>
             </section>
 
@@ -118,9 +114,8 @@ export default function PhotoncytosisMuchiUpdatePage() {
               <span className="journal-article-body__index">02</span>
               <h2>Photoncytosis: your desktop is its habitat.</h2>
               <p>
-                The Photoncytosis demo is ready to play on Steam. Meet a tiny
-                organism that feeds on screen light, stores energy in its cells,
-                and makes your desktop its environment.
+                Meet a tiny organism that feeds on screen light, stores energy
+                in its cells, and makes your desktop its environment.
               </p>
               <p>
                 Take a closer look under the microscope, watch cells with
@@ -133,55 +128,43 @@ export default function PhotoncytosisMuchiUpdatePage() {
                   width={2560} height={1440} sizes="(max-width: 1000px) 100vw, 800px" unoptimized />
                 <figcaption>Photoncytosis development gameplay: looking closer at life, one cell at a time.</figcaption>
               </figure>
-              <p>
-                This is the demo, an early look at Photoncytosis while the full
-                game remains in development. The full release is planned for
-                Q1 2027. For now, there is a small experiment waiting for you
-                to try.
-              </p>
               <div className="journal-article-actions">
-                <a className="button button--ink" href={photonDemoUrl} target="_blank" rel="noreferrer"
-                  data-track-game="photoncytosis" data-track-label="Play Photoncytosis demo from Journal" data-track-placement="journal_photoncytosis_demo_muchi">
-                  Play the Photoncytosis demo <ExternalLinkIcon />
+                <a className="button button--ink" href={photonPressKit.steam} target="_blank" rel="noreferrer"
+                  data-track-game="photoncytosis" data-track-label="Buy Photoncytosis on Steam from Journal" data-track-placement="journal_photoncytosis_demo_muchi">
+                  Buy Photoncytosis on Steam <ExternalLinkIcon />
                 </a>
-                <a className="text-link" href="https://photon.imponix.com" data-track-game="photoncytosis" data-track-placement="journal_photoncytosis_demo_muchi">
-                  Explore Photoncytosis <ExternalLinkIcon />
+                <a className="text-link" href="/games/photoncytosis" data-track-game="photoncytosis" data-track-placement="journal_photoncytosis_demo_muchi">
+                  Explore Photoncytosis <span aria-hidden="true">→</span>
                 </a>
               </div>
             </section>
 
             <section id="muchi">
               <span className="journal-article-body__index">03</span>
-              <h2>Muchi will arrive before the end of 2026.</h2>
+              <h2>Muchi: a little company for your day.</h2>
               <p>
-                Muchi will bring a softer kind of company to your desktop.
-                Our cozy desktop pet will launch on Windows in Q4 2026 as a
-                free-to-play game.
+                Muchi brings a softer kind of company to your desktop. Our
+                cozy desktop pet is free to play on Windows.
               </p>
               <p>
-                You will be able to share snacks and quiet moments, take a
+                You can share snacks and quiet moments, take a
                 break with little games, and grow flowers beside your everyday
-                tasks. Muchi will wander, play, and rest alongside your day,
+                tasks. Muchi wanders, plays, and rests alongside your day,
                 leaving you room to carry on with your own thing.
               </p>
               <figure className="journal-demos-media">
                 <Image src="/games/muchi/screenshot-007.jpg"
                   alt="Muchi beside a small garden of colourful flowers and a bee on a Windows desktop"
                   width={1920} height={1080} sizes="(max-width: 1000px) 100vw, 800px" unoptimized />
-                <figcaption>Muchi development gameplay. The final game may look different.</figcaption>
+                <figcaption>Muchi tending a garden in a development build.</figcaption>
               </figure>
-              <p>
-                Muchi is still in pre-release. The Steam page is live, and you
-                can add the game to your wishlist while we get it ready for
-                its arrival later this year.
-              </p>
               <div className="journal-article-actions">
-                <a className="button button--ink" href={muchiSteamUrl} target="_blank" rel="noreferrer"
-                  data-track-game="muchi" data-track-label="Wishlist Muchi on Steam from Journal" data-track-placement="journal_muchi_2026">
-                  Wishlist Muchi on Steam <ExternalLinkIcon />
+                <a className="button button--ink" href={muchiPressKit.steam} target="_blank" rel="noreferrer"
+                  data-track-game="muchi" data-track-label="Play Muchi free on Steam from Journal" data-track-placement="journal_muchi_2026">
+                  Play Muchi free on Steam <ExternalLinkIcon />
                 </a>
-                <a className="text-link" href="https://muchi.imponix.com" data-track-game="muchi" data-track-placement="journal_muchi_2026">
-                  Meet Muchi <ExternalLinkIcon />
+                <a className="text-link" href="/games/muchi" data-track-game="muchi" data-track-placement="journal_muchi_2026">
+                  Meet Muchi <span aria-hidden="true">→</span>
                 </a>
               </div>
             </section>
@@ -190,10 +173,9 @@ export default function PhotoncytosisMuchiUpdatePage() {
               <span className="journal-article-body__index">04</span>
               <h2>Come spend a little time with them.</h2>
               <p>
-                Try the Photoncytosis demo, wishlist Muchi, and tell us how
-                these small desktop worlds fit into your day. We would love
-                to hear what catches your attention and what you want to see
-                as we keep working on both games.
+                Tell us how these small desktop worlds fit into your day. We
+                would love to hear what catches your attention and what you
+                want to see as we keep working on both games.
               </p>
               <div className="journal-article-actions">
                 <a className="text-link" href="mailto:contact@imponix.com" data-track-placement="journal_desktop_feedback">

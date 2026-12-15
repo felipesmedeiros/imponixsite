@@ -21,7 +21,7 @@ test("all NOEMA languages have complete, unique copy", () => {
       assert.ok(!value.includes("\uFFFD"));
     }
     assert.equal(locale.labels.length, 9);
-    assert.equal(locale.values.length, 4);
+    assert.equal(locale.values.length, 3);
     assert.equal(locale.headings.length, 6);
     assert.equal(locale.links.length, 4);
   }
@@ -34,6 +34,10 @@ for (const locale of locales) {
     const contents = unzipSync(zip);
     assert.equal(Object.keys(contents).length, 11);
     for (const [name, copy] of Object.entries(renderDocuments(locale))) assert.equal(strFromU8(contents[name]), copy);
+    const factsheet = strFromU8(contents["NOEMA-factsheet.txt"]);
+    assert.match(factsheet, /Windows · Linux · Xbox Series X\|S/);
+    assert.ok(factsheet.includes("Xbox: https://www.xbox.com/games/store/noema/9p8b0vs2rp9n"));
+    if (locale.code === "en") assert.match(factsheet, /Xbox: December 1, 2026 · Steam: December 14, 2026/);
     for (const path of mediaFiles) {
       const name = path.split("/").at(-1);
       assert.deepEqual(Buffer.from(contents[name]), readFileSync(resolve(root, "public/games/noema", path)));

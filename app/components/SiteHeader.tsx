@@ -63,7 +63,7 @@ export function SiteHeader() {
                   sizes="134px"
                 />
               </a>
-              <a href="https://photon.imponix.com" aria-label="Photoncytosis" onClick={closeGamesMenu}>
+              <a href="/games/photoncytosis" aria-label="Photoncytosis" onClick={closeGamesMenu}>
                 <Image
                   className="games-menu__logo games-menu__logo--photon"
                   src="/games/photoncytosis/logo-retrotronic.svg"
@@ -73,7 +73,7 @@ export function SiteHeader() {
                   unoptimized
                 />
               </a>
-              <a href="https://muchi.imponix.com" aria-label="Muchi" onClick={closeGamesMenu}>
+              <a href="/games/muchi" aria-label="Muchi" onClick={closeGamesMenu}>
                 <Image className="games-menu__logo games-menu__logo--muchi" src="/games/muchi/logo.png" alt="Muchi" width={1280} height={560} unoptimized />
               </a>
             </div>
@@ -97,10 +97,10 @@ export function SiteHeader() {
           <nav aria-label="Mobile navigation">
             <span className="mobile-menu__label"><T>Games</T></span>
             <a className="mobile-menu__game" href="/games/game-store-chronicle" onClick={closeMobileMenu}>Game Store Chronicle</a>
-            <a className="mobile-menu__game" href="/games/noema" onClick={closeMobileMenu}>NOEMA · <T>Demo available</T></a>
+            <a className="mobile-menu__game" href="/games/noema" onClick={closeMobileMenu}>NOEMA · <T>Available now</T></a>
             <a className="mobile-menu__game" href="/games/veil-of-shadows" onClick={closeMobileMenu}>Veil of Shadows</a>
-            <a className="mobile-menu__game" href="https://photon.imponix.com" onClick={closeMobileMenu}>Photoncytosis · <T>Demo available</T></a>
-            <a className="mobile-menu__game" href="https://muchi.imponix.com" onClick={closeMobileMenu}>Muchi · <T>Coming to Steam</T></a>
+            <a className="mobile-menu__game" href="/games/photoncytosis" onClick={closeMobileMenu}>Photoncytosis · <T>Available now</T></a>
+            <a className="mobile-menu__game" href="/games/muchi" onClick={closeMobileMenu}>Muchi · <T>Free to play</T></a>
             <a href="/studio" onClick={closeMobileMenu}><T>Studio</T></a>
             <a href="/journal" onClick={closeMobileMenu}><T>Journal</T></a>
             <a href="/press" onClick={closeMobileMenu}><T>Press</T></a>

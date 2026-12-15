@@ -6,6 +6,7 @@ import { T } from "../../../components/LanguageProvider";
 import { NoemaPressTrailer } from "./NoemaPressTrailer";
 import { LocalizedKitDownload } from "./LocalizedKitDownload";
 import kitLocales from "../../../../content/noema/press-kit-locales.json";
+import stores from "../../../../content/noema/stores.json";
 import { SiteFooter } from "../../../components/SiteFooter";
 import { SiteHeader } from "../../../components/SiteHeader";
 import { createBreadcrumbJsonLd, createPageMetadata } from "../../../lib/seo";
@@ -28,13 +29,14 @@ const breadcrumbJsonLd = createBreadcrumbJsonLd([
 ]);
 
 const facts = [
-  ["Release", "Q1 2027"],
+  ["Xbox release", "December 1, 2026"],
+  ["Steam release", "December 14, 2026"],
   ["Developer", "Imponix Game Studio"],
   ["Publisher", "Imponix Game Studio"],
-  ["Platforms", "Windows · Linux"],
+  ["Platforms", "Windows · Linux · Xbox Series X|S"],
   ["Genre", "Psychological horror · Narrative"],
   ["Players", "Single-player"],
-  ["Price", "To be announced"],
+  ["Price", "Paid"],
   ["Steam App ID", "5253880"],
 ];
 
@@ -158,11 +160,14 @@ export default function NoemaPressKitPage() {
                 </a>
                 <a
                   className="text-link noema-text-link"
-                  href="https://store.steampowered.com/app/5253880/NOEMA/"
+                  href={stores.steam}
                   target="_blank"
                   rel="noreferrer"
                 >
                   <T>View on Steam</T> <ExternalLinkIcon />
+                </a>
+                <a className="text-link noema-text-link" href={stores.xbox} target="_blank" rel="noreferrer" data-track-label="View NOEMA on Xbox">
+                  <T>View on Xbox</T> <ExternalLinkIcon />
                 </a>
               </div>
             </div>
@@ -176,7 +181,7 @@ export default function NoemaPressKitPage() {
                 priority
               />
               <figcaption>
-                <span>NOEMA / Q1 2027</span>
+                <span>NOEMA / 2026</span>
                 <strong><T>Official key art</T></strong>
               </figcaption>
             </figure>

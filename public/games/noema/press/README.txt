@@ -2,12 +2,13 @@ NOEMA — PRESS ASSETS
 
 Official press kit: https://imponix.com/games/noema/press-kit
 Steam: https://store.steampowered.com/app/5253880/NOEMA/
+Xbox: https://www.xbox.com/games/store/noema/9p8b0vs2rp9n
 Trailer: https://www.youtube.com/watch?v=N-IJlV005Vc
 Press contact: contact@imponix.com
 
 CONTENTS
 
-NOEMA-factsheet.txt — release window, platforms, links, and contact
+NOEMA-factsheet.txt — release dates, platforms, links, and contact
 NOEMA-descriptions.txt — English short and full game descriptions
 library-logo.png — primary transparent logo, 800 x 720 PNG
 icon.png — transparent NOEMA symbol, 1024 x 1024 PNG

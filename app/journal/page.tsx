@@ -38,11 +38,10 @@ export default function JournalPage() {
             </div>
             <div className="journal-card__copy">
               <p className="eyebrow eyebrow--blue">Studio update / October 22, 2026</p>
-              <h2>Photoncytosis is playable. Muchi is coming this year.</h2>
+              <h2>The Photoncytosis demo and a first look at Muchi</h2>
               <p>
-                Play the Photoncytosis demo on Steam now. Muchi will arrive on
-                Windows before the end of 2026 as a free-to-play game. Wishlist
-                Muchi on Steam while we get it ready.
+                We shared the Photoncytosis demo on Steam and introduced Muchi,
+                our free-to-play desktop pet for Windows.
               </p>
               <a className="text-link" href="/journal/photoncytosis-demo-muchi-2026">
                 Read the note <span aria-hidden="true">→</span>
@@ -61,10 +60,10 @@ export default function JournalPage() {
             </div>
             <div className="journal-card__copy">
               <p className="eyebrow eyebrow--blue">Demo update / October 2, 2026</p>
-              <h2>NOEMA is playable. Photoncytosis is next.</h2>
+              <h2>The NOEMA demo and a preview of Photoncytosis</h2>
               <p>
-                Play NOEMA&apos;s free demo on Steam now. Photoncytosis&apos;s demo
-                is planned for October 2026, with both full games planned for Q1 2027.
+                We shared the first playable demo of NOEMA and previewed the
+                Photoncytosis demo ahead of its Steam debut.
               </p>
               <a className="text-link" href="/journal/noema-photoncytosis-demo-update">
                 Read the note <span aria-hidden="true">&rarr;</span>

@@ -13,7 +13,7 @@ export const metadata: Metadata = createPageMetadata({
     "Official press kits, screenshots, logos, trailers, and facts for Imponix Game Studio, Game Store Chronicle, NOEMA, Veil of Shadows, Photoncytosis, and Muchi.",
 });
 
-// Earliest full-game release first; NOEMA and Photoncytosis share Q1 2027.
+// Earliest full-game release first across all platforms.
 const pressKits = [
   {
     title: "Veil of Shadows",
@@ -36,9 +36,19 @@ const pressKits = [
     external: true,
   },
   {
+    title: "NOEMA",
+    type: "Psychological horror",
+    status: "Available on Steam and Xbox",
+    className: "press-card--noema",
+    image: "/games/noema/main-capsule.png",
+    imageAlt: "NOEMA terminal signal artwork",
+    href: "/games/noema/press-kit",
+    external: false,
+  },
+  {
     title: "Muchi",
     type: "Cozy desktop pet",
-    status: "Pre-release · Q4 2026",
+    status: "Released December 3, 2026",
     className: "press-card--muchi",
     image: "/games/muchi/key-art.png",
     imageFit: "contain" as const,
@@ -47,19 +57,9 @@ const pressKits = [
     external: false,
   },
   {
-    title: "NOEMA",
-    type: "Psychological horror",
-    status: "Coming Q1 2027",
-    className: "press-card--noema",
-    image: "/games/noema/main-capsule.png",
-    imageAlt: "NOEMA terminal signal artwork",
-    href: "/games/noema/press-kit",
-    external: false,
-  },
-  {
     title: "Photoncytosis",
     type: "Desktop life simulation",
-    status: "Demo available · Full game Q1 2027",
+    status: "Released December 14, 2026",
     className: "press-card--photoncytosis",
     image: "/games/photoncytosis/key-art.png",
     imageFit: "contain" as const,

@@ -6,6 +6,8 @@ import { strToU8, zipSync } from "fflate";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const sourcePath = resolve(root, "content/noema/press-kit-locales.json");
+const storesSource = readFileSync(resolve(root, "content/noema/stores.json"));
+const stores = JSON.parse(storesSource);
 const assetRoot = resolve(root, "public/games/noema");
 export const kitDirectory = resolve(assetRoot, "press-kits");
 export const mediaFiles = [
@@ -17,11 +19,14 @@ export const mediaFiles = [
 
 export function renderDocuments(locale) {
   const [facts, descriptions, short, full, materials, studio] = locale.headings;
-  const [release, genre, players, price] = locale.values;
-  const values = ["NOEMA", "Imponix Game Studio", "Imponix Game Studio", release, "Windows · Linux", genre, players, price, "5253880"];
+  const [genre, players, price] = locale.values;
+  const dateFormat = new Intl.DateTimeFormat(locale.htmlLang, { dateStyle: "long", timeZone: "UTC" });
+  const release = `Xbox: ${dateFormat.format(new Date(stores.xboxReleaseDate))} · Steam: ${dateFormat.format(new Date(stores.steamReleaseDate))}`;
+  const values = ["NOEMA", "Imponix Game Studio", "Imponix Game Studio", release, "Windows · Linux · Xbox Series X|S", genre, players, price, "5253880"];
   const links = [
     `${locale.links[0]}: https://imponix.com/games/noema/press-kit`,
-    "Steam: https://store.steampowered.com/app/5253880/NOEMA/",
+    `Steam: ${stores.steam}`,
+    `Xbox: ${stores.xbox}`,
     `${locale.links[1]}: https://www.youtube.com/watch?v=N-IJlV005Vc`,
     `${locale.links[2]}: https://imponix.com/games/noema`,
     `${locale.links[3]}: contact@imponix.com`,
@@ -37,7 +42,7 @@ export function buildNoemaLocalizedKits() {
   const source = readFileSync(sourcePath);
   const locales = JSON.parse(source);
   const media = mediaFiles.map((path) => [basename(path), readFileSync(resolve(assetRoot, path))]);
-  const digest = createHash("sha256").update(source).update(readFileSync(fileURLToPath(import.meta.url)));
+  const digest = createHash("sha256").update(source).update(storesSource).update(readFileSync(fileURLToPath(import.meta.url)));
   for (const [name, bytes] of media) digest.update(name).update(bytes);
   const hash = digest.digest("hex");
   const cacheDirectory = resolve(root, "node_modules/.cache/noema-press-kits");

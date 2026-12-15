@@ -82,7 +82,6 @@ export function DesktopPressKit({ kit }: { kit: PressKit }) {
             <h2 id="facts-title"><T>{kit.tagline}</T></h2>
             <p><T>{kit.shortDescription}</T></p>
             <Download kit={kit} href={`${downloadRoot}/factsheet-en.txt`} label="Download factsheet (English)" asset="Factsheet" />
-            <p className="desktop-press-note"><T>Release windows refer to the planned full-game release.</T></p>
           </div>
           <dl className="desktop-press-facts">
             {kit.facts.map(([term, detail]) => <div key={term}><dt><T>{term}</T></dt><dd><T>{detail}</T></dd></div>)}
@@ -110,7 +109,7 @@ export function DesktopPressKit({ kit }: { kit: PressKit }) {
             <div><p className="eyebrow"><T>Screenshots</T></p><h2 id="media-title"><T>Media archive.</T></h2></div>
             {kit.trailer && <a className="text-link" href={kit.trailer} target="_blank" rel="noreferrer" data-track-label={`Watch ${kit.name} teaser on YouTube`} data-track-placement={`${kit.slug}_press_kit`}><T>Watch on YouTube</T> <ExternalLinkIcon /></a>}
           </div>
-          <p className="desktop-press-note"><T>Development screenshots. The final game may look different.</T></p>
+          <p className="desktop-press-note"><T>Screenshots from a development build.</T></p>
           <div className="desktop-press-screenshots">
             {kit.screenshots.map((shot) => <figure key={shot.src}>
               <div><Image src={shot.src} alt={shot.alt} fill style={{ objectFit: "contain" }} sizes="(max-width: 760px) 100vw, 50vw" unoptimized /></div>
@@ -136,7 +135,7 @@ export function DesktopPressKit({ kit }: { kit: PressKit }) {
           <div><p className="eyebrow"><T>Press contact / Imponix</T></p><h2 id="contact-title"><T>Need another format?</T></h2><p><T>For interviews, preview access, additional materials, or other press enquiries, contact Imponix Game Studio.</T></p></div>
           <div className="button-stack">
             <a className="button desktop-press-button" href="mailto:contact@imponix.com">contact@imponix.com</a>
-            <a className="text-link" href={kit.website} data-track-placement={`${kit.slug}_press_kit`}><T>Visit game website</T> <ExternalLinkIcon /></a>
+            <a className="text-link" href={`/games/${kit.slug}`} data-track-placement={`${kit.slug}_press_kit`}><T>Visit game website</T> <span aria-hidden="true">→</span></a>
           </div>
         </section>
       </main>
