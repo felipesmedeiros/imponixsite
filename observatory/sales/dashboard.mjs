@@ -1,4 +1,4 @@
-import { countMetric, currentSalesMonth, firstSalesDay, firstSalesMonth, games, includesMonth, isSelectableSalesDay, mergeSalesReports, moneyScale, nameKey, refundShare, salesInRange, salesTrendPeriods, salesWithEarnings, stores, summarizeReportedMetrics, sumPrepaidSplit, wishlistSum } from './model.mjs';
+import { countMetric, currentSalesMonth, firstSalesDay, firstSalesMonth, games, includesMonth, isSelectableSalesDay, mergeSalesReports, microsoftGiftCounts, moneyScale, nameKey, refundShare, salesInRange, salesTrendPeriods, salesWithEarnings, stores, summarizeReportedMetrics, sumPrepaidSplit, wishlistSum } from './model.mjs';
 import { parseReport } from './report.mjs';
 import { initReleaseCalendar } from './calendar.mjs';
 
@@ -27,6 +27,7 @@ const syncKeys = [...storeKeys, 'microsoft-insights'];
 const dialog = $('import-dialog');
 
 let reports = [];
+let giftReport;
 let wishlists;
 let dateRange = { ...currentSalesMonth(), daily: [] };
 let dateRequest = 0;
@@ -299,7 +300,17 @@ function renderBreakdown(rows, { game, store, through }) {
     if (row.freeToPlay || !row.rows.length) {
       label.append(el('small', row.freeToPlay ? 'Free to play' : 'No sales data for this period', 'breakdown-status'));
     }
-    tr.append(label, ...dashboardMetrics.map(key => renderMetric(el('td'), key, row.metrics[key])));
+    const gifts = microsoftGiftCounts(row.rows, giftReport?.days, dateRange);
+    tr.append(label, ...dashboardMetrics.map(key => {
+      const cell = renderMetric(el('td'), key, row.metrics[key]);
+      if (gifts[key]) {
+        const detail = el('span', undefined, 'code-split');
+        detail.append(el('span', copies.format(gifts[key]) + (gifts[key] === 1 ? ' marked as a gift' : ' marked as gifts')));
+        detail.title = 'Microsoft flagged these transactions as gifts. They are already included in the count.';
+        cell.append(detail);
+      }
+      return cell;
+    }));
     return tr;
   }));
 }
@@ -585,6 +596,12 @@ async function loadSync() {
       request(undefined, wishlistApi).catch(() => null),
     ]);
     if (requestId !== syncRequest) return;
+    const gifts = connections['microsoft-insights']?.gifts;
+    if (pending(gifts?.state)) delay = 30_000;
+    if (gifts?.lastSuccess !== giftReport?.lastSuccess) {
+      giftReport = gifts;
+      if (reports.length) render();
+    }
     if (wishlistResult) {
       wishlists = wishlistResult;
       renderWishlists();

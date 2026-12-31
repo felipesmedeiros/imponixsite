@@ -96,6 +96,26 @@ export function sumPrepaidSplit(rows) {
   return { paid, free };
 }
 
+// Gift flags cover a shorter window than sales. Only annotate a game's
+// Microsoft counts when the transaction report accounts for that whole count.
+export function microsoftGiftCounts(rows, days, { from, to }) {
+  const microsoft = rows.filter(row => row.store === 'microsoft');
+  if (!days || !microsoft.length) return {};
+  const products = games.find(game => nameKey(game.name) === nameKey(microsoft[0].game))?.microsoft;
+  if (!products?.length) return {};
+  const transactions = Object.entries(days).filter(([day]) => day >= from && day <= to)
+    .flatMap(([, entries]) => products.map(id => entries[id]).filter(Boolean));
+  const gifts = {};
+  for (const [key, group] of [['units', 'paid'], ['prepaid', 'codes']]) {
+    if (microsoft.some(row => row[key] == null || row[key + 'Partial'])) continue;
+    const total = microsoft.reduce((sum, row) => sum + row[key], 0);
+    const counts = transactions.map(item => item[group]).filter(Boolean);
+    if (!total || counts.some(entry => entry.unknown) || counts.reduce((sum, entry) => sum + entry.total, 0) !== total) continue;
+    gifts[key] = counts.reduce((sum, entry) => sum + entry.flagged, 0);
+  }
+  return gifts;
+}
+
 export function wishlistSum(entries) {
   const known = entries.filter(item => item?.count != null);
   const count = known.length ? known.reduce((sum, entry) => sum + entry.count, 0) : null;

@@ -142,7 +142,7 @@ export async function syncMicrosoftGifts(_db, { payload }, config, now, fetcher)
   if (!saved.queryId) {
     const fields = ['ProductId', 'SandboxId', 'AcquisitionType', 'DateStamp', 'IsGiftPurchase', 'PurchaseQuantity'];
     const dataset = (await call('ScheduledDataset')).find(item =>
-      /^Acquisitions?_?Transactions?$/i.test(item.datasetName) && item.availableDateRanges?.includes('LAST_30_DAYS')
+      /^Acquisition[a-z0-9_]*$/i.test(item.datasetName) && item.availableDateRanges?.includes('LAST_30_DAYS')
       && fields.every(field => item.selectableColumns?.some(column => column.toLowerCase() === field.toLowerCase())));
     if (!dataset) throw new SalesSyncError('dataset');
     const ids = products.map(id => "'" + id + "'").join(', ');

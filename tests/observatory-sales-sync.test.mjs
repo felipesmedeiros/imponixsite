@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { strToU8, zipSync } from 'fflate';
-import { mergeSalesReports, wishlistSum } from '../observatory/sales/model.mjs';
+import { mergeSalesReports, microsoftGiftCounts, wishlistSum } from '../observatory/sales/model.mjs';
 import { microsoftApiReports, microsoftGiftDays, microsoftWishlistBalances } from '../observatory/sales/report.mjs';
 import { syncMicrosoftGifts } from '../observatory/sales/microsoft-insights.mjs';
 import { syncSteam } from '../observatory/sales/steam-sync.mjs';
@@ -144,6 +144,15 @@ test('Microsoft gift flags only describe their own transactions, independent of 
   assert.deepEqual(result.payload.days, { '2026-12-02': { '9P8B0VS2RP9N': {
     paid: { total: 5, flagged: 2, unknown: 0 }, codes: { total: 40, flagged: 0, unknown: 1 },
   } } });
+  const selection = { from: '2026-12-01', to: '2026-12-31' };
+  const row = { store: 'microsoft', game: 'NOEMA', units: 5, prepaid: 40 };
+  const steam = { store: 'steam', game: 'NOEMA', units: 8 };
+  const { days } = result.payload;
+  assert.deepEqual(microsoftGiftCounts([row, steam], days, selection), { units: 2 });
+  assert.deepEqual(microsoftGiftCounts([steam], days, selection), {});
+  assert.deepEqual(microsoftGiftCounts([row], days, { ...selection, from: '2026-12-03' }), {});
+  assert.deepEqual(microsoftGiftCounts([{ ...row, units: 6 }], days, selection), {});
+  assert.deepEqual(microsoftGiftCounts([{ ...row, game: 'Game Store Chronicle' }], days, selection), {});
 });
 
 test('Steam wishlist sync keeps additions separate and resumes without repeating completed dates', async () => {
@@ -450,6 +459,12 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
     assert.equal(steamCalls, 3);
     assert.equal(exportCalls, 2);
     const database = await runtime.getD1Database('OBSERVATORY_DB');
+    const giftDays = { [day]: { '9P8B0VS2RP9N': { paid: { total: 1, flagged: 1, unknown: 0 } } } };
+    await database.prepare("UPDATE sales_sync_state SET state='ready', payload=? WHERE store='microsoft-gifts'")
+      .bind(JSON.stringify({ queryId: 'private-query', days: giftDays })).run();
+    const status = await (await get('sync')).json();
+    assert.deepEqual(status['microsoft-insights'].gifts.days, giftDays);
+    assert.doesNotMatch(JSON.stringify(status), /private-query/);
     const { credential } = await database.prepare("SELECT credential FROM sales_sync_state WHERE store='microsoft'").first();
     assert.ok(credential && !credential.includes('test-refresh'));
     assert.doesNotMatch(JSON.stringify(finished), /test-entra|test-access|test-refresh|fixture/);

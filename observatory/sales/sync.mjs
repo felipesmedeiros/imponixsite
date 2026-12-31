@@ -61,7 +61,12 @@ async function publicStatus(db, settings) {
   return Object.fromEntries(Object.entries(settings).map(([store, configuration]) => {
     const row = records.get(store);
     const state = configuration ? row?.state ?? (store === 'microsoft' && !row?.authorized ? 'authorization' : 'queued') : 'not-configured';
-    return [store, { state, lastSuccess: row?.last_success ?? null }];
+    const status = { state, lastSuccess: row?.last_success ?? null };
+    if (store === 'microsoft-insights' && configuration) {
+      const gifts = records.get('microsoft-gifts');
+      if (gifts) status.gifts = { state: gifts.state, lastSuccess: gifts.last_success, days: JSON.parse(gifts.gift_days ?? '{}') };
+    }
+    return [store, status];
   }));
 }
 

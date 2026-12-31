@@ -14,7 +14,9 @@ const createTable = `CREATE TABLE IF NOT EXISTS sales_sync_state (
 
 export async function syncRows(db) {
   try {
-    return (await db.prepare('SELECT store, state, last_success, next_at, credential IS NOT NULL AS authorized FROM sales_sync_state').all()).results;
+    return (await db.prepare(`SELECT store, state, last_success, next_at, credential IS NOT NULL AS authorized,
+      CASE WHEN store='microsoft-gifts' THEN json_extract(payload, '$.days') END AS gift_days
+      FROM sales_sync_state`).all()).results;
   } catch (error) {
     if (/no such table: (?:main\.)?sales_sync_state\b/i.test(error.message)) return [];
     throw error;
