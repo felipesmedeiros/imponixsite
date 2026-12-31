@@ -1,6 +1,6 @@
 import { callbackPath, clearOauthCookie, microsoftConfig, receiveMicrosoft, sealToken, startMicrosoft } from './microsoft-auth.mjs';
 import { syncMicrosoft } from './microsoft-sync.mjs';
-import { syncMicrosoftInsights } from './microsoft-insights.mjs';
+import { syncMicrosoftGifts, syncMicrosoftInsights } from './microsoft-insights.mjs';
 import { syncSteam } from './steam-sync.mjs';
 import { acquire, authorizeStore, finishSync, readDailyMonths, release, syncRows, wishlistSyncRows } from './sync-storage.mjs';
 import { fiveMinutes, oneDay, SalesSyncError } from './sync-provider.mjs';
@@ -13,6 +13,7 @@ const syncProviders = {
   steam: (db, row, config, now, fetcher) => syncSteam(row.payload, config, now, fetcher, months => readDailyMonths(db, 'steam', months)),
   microsoft: syncMicrosoft,
   'microsoft-insights': syncMicrosoftInsights,
+  'microsoft-gifts': syncMicrosoftGifts,
   'steam-wishlist': syncSteamWishlists,
   'microsoft-wishlist': syncMicrosoftWishlists,
   'microsoft-wishlist-balance': syncMicrosoftWishlists,
@@ -25,15 +26,15 @@ function configs(env) {
   return { steam: key || null, microsoft, 'microsoft-insights': microsoft };
 }
 
-function wishlistConfigs({ steam, microsoft }) {
-  return { 'steam-wishlist': steam, 'microsoft-wishlist': microsoft, 'microsoft-wishlist-balance': microsoft };
+function supplementalConfigs({ steam, microsoft }) {
+  return { 'steam-wishlist': steam, 'microsoft-wishlist': microsoft, 'microsoft-wishlist-balance': microsoft, 'microsoft-gifts': microsoft };
 }
 
 export async function runSalesSync(env, { now = Date.now(), fetcher = fetch } = {}) {
   const db = env.OBSERVATORY_DB;
   if (!db) return;
   const settings = configs(env);
-  await Promise.all(Object.entries({ ...settings, ...wishlistConfigs(settings) }).filter(([, config]) => config).map(async ([store, config]) => {
+  await Promise.all(Object.entries({ ...settings, ...supplementalConfigs(settings) }).filter(([, config]) => config).map(async ([store, config]) => {
     const row = await acquire(db, store, now);
     if (!row) return;
     try {
@@ -128,7 +129,7 @@ export async function handleSalesSync(request, env, { headers, json, readJson, f
   let store, continueHistory;
   try { ({ store, continueHistory } = await readJson(request)); } catch { return json({ error: 'Select a storefront.' }, 400); }
   if (continueHistory && store !== 'steam-wishlist') return json({ error: 'Only Steam wishlist history can be continued.' }, 400);
-  const connections = { ...settings, ...wishlistConfigs(settings) };
+  const connections = { ...settings, ...supplementalConfigs(settings) };
   if (!Object.hasOwn(connections, store) || !connections[store]) return json({ error: 'Connect this storefront first.' }, 409);
   const now = Date.now();
   const row = await acquire(db, store, now, true);

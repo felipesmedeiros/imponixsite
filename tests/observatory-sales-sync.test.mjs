@@ -5,7 +5,8 @@ import { resolve } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { strToU8, zipSync } from 'fflate';
 import { mergeSalesReports, wishlistSum } from '../observatory/sales/model.mjs';
-import { microsoftApiReports, microsoftWishlistBalances } from '../observatory/sales/report.mjs';
+import { microsoftApiReports, microsoftGiftDays, microsoftWishlistBalances } from '../observatory/sales/report.mjs';
+import { syncMicrosoftGifts } from '../observatory/sales/microsoft-insights.mjs';
 import { syncSteam } from '../observatory/sales/steam-sync.mjs';
 import { utcMonth } from '../observatory/sales/sync-provider.mjs';
 import { syncSteamWishlists, wishlistBalances, wishlistTotals } from '../observatory/sales/wishlist-sync.mjs';
@@ -99,6 +100,50 @@ test('the Microsoft earnings API limits reports to game products and preserves m
   const rows = microsoftApiReports(report, ['2026-12'])['2026-12'];
   assert.deepEqual(rows, [{ game: 'Game Store Chronicle', units: null, gross: null, refunds: null, earnings: 12500, netUnits: null, net: null }]);
   assert.deepEqual(microsoftApiReports(header, ['2026-12']), {});
+});
+
+test('Microsoft gift flags only describe their own transactions, independent of redemption price', async () => {
+  const csv = [
+    'ProductId,SandboxId,AcquisitionType,DateStamp,IsGiftPurchase,PurchaseQuantity',
+    '9P8B0VS2RP9N,RETAIL,Paid,2026-12-02T00:00:00Z,true,2',
+    '9P8B0VS2RP9N,RETAIL,Paid,2026-12-02,false,3',
+    '9P8B0VS2RP9N,RETAIL,Prepaid Code,12/2/2026,false,39',
+    '9P8B0VS2RP9N,RETAIL,Prepaid Code,12/2/2026,,1',
+    '9P8B0VS2RP9N,TEST,Prepaid Code,12/2/2026,true,2',
+    '9P8B0VS2RP9N,RETAIL,Free,12/2/2026,false,5',
+    'OTHER,RETAIL,Paid,12/2/2026,true,50',
+  ].join('\n');
+  assert.throws(() => microsoftGiftDays(csv.replace('IsGiftPurchase', 'Price'), []), /gift purchase details/);
+  const fetcher = async (url, init) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith('/token')) return Response.json({ access_token: 'fixture' });
+    if (path.endsWith('/ScheduledDataset')) return Response.json({ value: [
+      { datasetName: 'Acquisitions', selectableColumns: ['ProductId'] },
+      { datasetName: 'AcquisitionsTransaction', selectableColumns: csv.split('\n')[0].split(','), availableDateRanges: ['LAST_30_DAYS'] },
+    ] });
+    if (path.endsWith('/ScheduledQueries')) {
+      if (!init.body) return Response.json({ value: [] });
+      const { Query } = JSON.parse(init.body);
+      assert.match(Query, /IsGiftPurchase, PurchaseQuantity FROM AcquisitionsTransaction .* TIMESPAN LAST_30_DAYS$/);
+      assert.doesNotMatch(Query, /OrderId|Owner/i);
+      return Response.json({ value: [{ queryId: insightsQueryId }] });
+    }
+    if (path.endsWith('/ScheduledReport')) return Response.json({ value: [{ reportId: insightsReportId }] });
+    if (path.endsWith('/' + insightsReportId)) return Response.json({ value: [{
+      executionStatus: 'Completed', reportAccessSecureLink: 'https://reports.blob.core.windows.net/store/gifts.csv?sig=fixture',
+    }] });
+    assert.equal(path, '/store/gifts.csv');
+    return new Response(csv);
+  };
+  const now = Date.parse('2026-12-31T00:00:00Z');
+  const start = await syncMicrosoftGifts(null, { payload: {} }, { tenant, client }, now, fetcher);
+  assert.equal(start.state, 'running');
+  const result = await syncMicrosoftGifts(null, start, { tenant, client }, start.nextAt, fetcher);
+  assert.equal(result.state, 'ready');
+  assert.equal(result.reports, undefined);
+  assert.deepEqual(result.payload.days, { '2026-12-02': { '9P8B0VS2RP9N': {
+    paid: { total: 5, flagged: 2, unknown: 0 }, codes: { total: 40, flagged: 0, unknown: 1 },
+  } } });
 });
 
 test('Steam wishlist sync keeps additions separate and resumes without repeating completed dates', async () => {

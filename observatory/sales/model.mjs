@@ -264,7 +264,7 @@ export function validateReport(value, { automatic = false } = {}) {
         if (row.prepaidSplit != null) {
           const { paid, free } = row.prepaidSplit;
           if (![paid, free].every(count => validNumber(count, 1e9) && count >= 0) || paid + free > row.prepaid) {
-            throw new Error('Check the paid and free prepaid codes for ' + game + '.');
+            throw new Error('Check the redemption price counts for ' + game + '.');
           }
           metrics.prepaidSplit = { paid, free };
         }

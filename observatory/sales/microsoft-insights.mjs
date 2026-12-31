@@ -1,5 +1,5 @@
 import { downloadMicrosoftCsv } from './microsoft-sync.mjs';
-import { microsoftInsightsReports, microsoftXboxAcquisitionReports } from './report.mjs';
+import { microsoftGiftDays, microsoftInsightsReports, microsoftXboxAcquisitionReports } from './report.mjs';
 import { games, groupByGame, nameKey, onlyPrepaidCodes } from './model.mjs';
 import { readDailyMonths } from './sync-storage.mjs';
 import { fiveMinutes, oneDay, SalesSyncError, upstream, upstreamJson, utcMonth } from './sync-provider.mjs';
@@ -129,6 +129,46 @@ export async function insightsExecution(call, reportId, elapsed) {
     return [];
   });
   return failed?.executionStatus?.toLowerCase() === 'failed' ? failed : execution;
+}
+
+// Only the transaction dataset carries the gift flag. Sync it independently
+// so permissions, shorter coverage or delays never interrupt sales reporting.
+export async function syncMicrosoftGifts(_db, { payload }, config, now, fetcher) {
+  const { reportId, requestedAt, ...saved } = payload;
+  const products = games.flatMap(game => game.microsoft ?? []);
+  const name = 'ImponixGiftPurchases';
+  const description = 'Gift flags for game purchases and code redemptions.';
+  const { call } = await microsoftInsightsClient(config, fetcher);
+  if (!saved.queryId) {
+    const fields = ['ProductId', 'SandboxId', 'AcquisitionType', 'DateStamp', 'IsGiftPurchase', 'PurchaseQuantity'];
+    const dataset = (await call('ScheduledDataset')).find(item =>
+      /^Acquisitions?_?Transactions?$/i.test(item.datasetName) && item.availableDateRanges?.includes('LAST_30_DAYS')
+      && fields.every(field => item.selectableColumns?.some(column => column.toLowerCase() === field.toLowerCase())));
+    if (!dataset) throw new SalesSyncError('dataset');
+    const ids = products.map(id => "'" + id + "'").join(', ');
+    const query = `SELECT ${fields.join(', ')} FROM ${dataset.datasetName} WHERE ProductId IN (${ids}) TIMESPAN LAST_30_DAYS`;
+    saved.queryId = await insightsQueryId(call, { query, name, description });
+  }
+  const nextAt = (Math.floor(now / fiveMinutes) + 1) * fiveMinutes;
+  if (!reportId) {
+    const id = await queueInsightsReport(call, saved.queryId, name, description);
+    return { payload: { ...saved, reportId: id, requestedAt: now }, state: 'running', nextAt };
+  }
+  const elapsed = now - requestedAt;
+  const execution = await insightsExecution(call, reportId, elapsed);
+  const status = execution?.executionStatus?.toLowerCase();
+  if (status !== 'completed') {
+    if (status !== 'failed' && elapsed < oneDay) return { payload, state: 'running', nextAt };
+    return { payload: saved, state: 'provider', nextAt: now + refreshInterval };
+  }
+  try {
+    const text = await downloadMicrosoftCsv(execution.reportAccessSecureLink, fetcher);
+    const days = microsoftGiftDays(text, products);
+    return { payload: { ...saved, days }, complete: true, state: 'ready', nextAt: now + oneDay };
+  } catch (error) {
+    const state = error instanceof SalesSyncError ? error.message : 'format';
+    return { payload: saved, state, nextAt: state === 'export-expired' ? nextAt : now + oneDay };
+  }
 }
 
 async function syncAcquisitions(db, config, now, fetcher, mode, payload, reportId, requestedAt) {

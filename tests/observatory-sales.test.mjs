@@ -141,8 +141,8 @@ test('Microsoft code totals retain paid, zero-price and unclassified redemptions
   const legacy = { game: 'NOEMA', prepaid: 9, units: 0, gross: 0 };
   assert.deepEqual(summarizeReportedMetrics([rows[0], legacy]).prepaid,
     { value: 15, reported: 2, total: 2, prepaidSplit: { paid: 2, free: 3 } });
-  assert.throws(() => snapshot([{ ...legacy, prepaidSplit: { paid: 2, free: 8 } }]), /paid and free/);
-  assert.throws(() => snapshot([{ ...legacy, prepaidSplit: { paid: -1, free: 3 } }]), /paid and free/);
+  assert.throws(() => snapshot([{ ...legacy, prepaidSplit: { paid: 2, free: 8 } }]), /redemption price/);
+  assert.throws(() => snapshot([{ ...legacy, prepaidSplit: { paid: -1, free: 3 } }]), /redemption price/);
 });
 
 test('Xbox monthly estimates retain the dates with known amounts and mark missing coverage', () => {
@@ -284,6 +284,8 @@ test('built Worker serves private sales, isolates D1 data and safely handles rep
     assert.match(html, /id="trend-group"/);
     assert.match(html, /id="prepaid-split"/);
     assert.match(html, /id="code-note"/);
+    assert.match(html, /\$0 redemption can come from a paid gift/);
+    assert.doesNotMatch(html, /Free means|Paid codes have/);
     assert.match(html, /<select id="trend-metric">[^\n]*<option value="units">Paid copies<\/option>/);
     assert.match(html, /<select id="trend-metric">[^\n]*<option value="prepaid">Prepaid codes<\/option>/);
     assert.match((await get(page + 'calendar.mjs')).headers.get('Content-Type'), /javascript/);

@@ -56,12 +56,12 @@ function columnsFrom(input, { allowEmpty = false } = {}) {
   };
 }
 
-function wishlistDate(value) {
+function microsoftDay(value) {
   const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:$|\s)/.exec(value);
   const date = us
     ? `${us[3]}-${us[1].padStart(2, '0')}-${us[2].padStart(2, '0')}`
     : value.slice(0, 10);
-  if (!isSalesDay(date)) throw new Error('Invalid Microsoft Wishlist date.');
+  if (!isSalesDay(date)) throw new Error('Invalid Microsoft report date.');
   return date;
 }
 
@@ -76,7 +76,7 @@ export function microsoftWishlistDays(text, productIds, from, through) {
   for (const { productid, hashedowner, addeddate } of data) {
     const id = productid.toUpperCase();
     if (!known.has(id)) continue;
-    const date = wishlistDate(addeddate);
+    const date = microsoftDay(addeddate);
     if (!hashedowner) throw new Error('Incomplete Microsoft Wishlist row.');
     const counts = days[id] ??= {};
     if (date < from || date > through) continue;
@@ -99,7 +99,7 @@ export function microsoftWishlistBalances(text, productIds, through) {
   for (const row of data) {
     const id = row.productid.toUpperCase();
     if (!productIds.includes(id)) continue;
-    const added = wishlistDate(row.addeddate);
+    const added = microsoftDay(row.addeddate);
     if (added > through) continue;
     if (!row.hashedowner) throw new Error('Missing Microsoft Wishlist owner.');
     if (!owners.has(id)) owners.set(id, new Map());
@@ -108,7 +108,7 @@ export function microsoftWishlistBalances(text, productIds, through) {
     if (added > activity.added) activity.added = added;
     for (const raw of [row.purchaseddate, row[removed]]) {
       if (!raw || /^(?:null|n\/a|0001-01-01.*)$/i.test(raw)) continue;
-      const date = wishlistDate(raw);
+      const date = microsoftDay(raw);
       if (date <= through && date > activity.ended) activity.ended = date;
     }
     product.set(row.hashedowner, activity);
@@ -316,6 +316,33 @@ function microsoftAcquisitionEstimate(row, gross) {
   return { estimatedNet: net, estimatedEarnings: share === null ? null : Math.round(net * share) };
 }
 
+// This is an independent cross-check. Never pass transaction counts into sales
+// totals or assume that a gift purchase and a redemption belong to one order.
+export function microsoftGiftDays(text, products) {
+  const { find, data } = columnsFrom(text, { allowEmpty: true });
+  if (!['ProductId', 'DateStamp', 'SandboxId', 'AcquisitionType', 'IsGiftPurchase', 'PurchaseQuantity'].every(field => find(field))) {
+    throw new Error('Missing Microsoft gift purchase details.');
+  }
+  const days = {};
+  for (const row of data) {
+    const product = row.productid.toUpperCase();
+    if (!products.includes(product) || normalize(row.sandboxid) !== 'retail') continue;
+    const type = normalize(row.acquisitiontype);
+    if (!['paid', 'prepaidcode'].includes(type)) continue;
+    const date = microsoftDay(row.datestamp);
+    const quantity = number(row.purchasequantity, 'Purchase quantity', true);
+    if (!quantity || quantity < 0) throw new Error('Invalid Microsoft transaction quantity.');
+    const day = days[date] ??= {};
+    const counts = day[product] ??= {};
+    const group = counts[type === 'paid' ? 'paid' : 'codes'] ??= { total: 0, flagged: 0, unknown: 0 };
+    group.total += quantity;
+    const flag = row.isgiftpurchase.toLowerCase();
+    if (flag === 'true' || flag === '1') group.flagged += quantity;
+    else if (flag !== 'false' && flag !== '0') group.unknown += quantity;
+  }
+  return days;
+}
+
 export function microsoftInsightsReports(text, months, { daily = false } = {}) {
   const { find, data } = columnsFrom(text, { allowEmpty: true });
   const date = find('DateStamp', 'Date');
@@ -338,7 +365,7 @@ export function microsoftXboxAcquisitionReports(data, productId, game, months) {
 }
 
 function prepaidSplit(row, units) {
-  // The redemption price says nothing about payment to an outside seller.
+  // Keep the existing storage keys. Neither price identifies a gift or giveaway.
   // Do not round a small positive amount to zero or coerce a blank to zero.
   const raw = row.purchasepriceusdamount;
   const price = /^\+?\d+(?:\.\d+)?$/.test(raw) ? Number(raw) : null;

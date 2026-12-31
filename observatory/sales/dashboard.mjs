@@ -19,7 +19,7 @@ const trendMeasures = {
   net: { title: 'Sales', description: 'Net sales before storefront fees, in USD.' },
   earnings: { title: 'Earnings', description: 'Imponix’s share after storefront fees, in USD.' },
   units: { title: 'Paid copies', description: 'Paid copies reported by each storefront.' },
-  prepaid: { title: 'Prepaid codes', description: 'Paid and free codes by Microsoft redemption price.' },
+  prepaid: { title: 'Prepaid codes', description: 'Codes redeemed on Microsoft, grouped by the price at redemption.' },
 };
 const trendCountLabels = { units: ['paid copy', 'paid copies'], prepaid: ['prepaid code', 'prepaid codes'] };
 const storeKeys = Object.keys(stores);
@@ -47,14 +47,18 @@ function isPartial(metric) {
 
 function codeLabels(metric) {
   if (!metric?.value) return [];
-  const { paid, free } = metric.prepaidSplit ?? { paid: 0, free: 0 };
-  const unknown = metric.value - paid - free;
-  const labels = paid || free ? [copies.format(paid) + ' paid', copies.format(free) + ' free'] : [];
-  if (unknown) labels.push(copies.format(unknown) + ' unknown');
+  // Stored names predate the distinction between purchase and redemption.
+  const { paid: positive = 0, free: zero = 0 } = metric.prepaidSplit ?? {};
+  const unknown = metric.value - positive - zero;
+  const labels = [];
+  if (positive) labels.push(copies.format(positive) + ' above $0');
+  if (zero) labels.push(copies.format(zero) + ' at $0');
+  if (unknown) labels.push(copies.format(unknown) + ' price unknown');
   return labels;
 }
 
 function renderCodeSplit(metric, container = el('span', undefined, 'code-split')) {
+  container.title = 'Microsoft redemption price. A code bought as a gift can cost $0 to redeem.';
   container.replaceChildren(...codeLabels(metric).map(label => el('span', label)));
   return container;
 }
