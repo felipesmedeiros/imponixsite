@@ -399,6 +399,13 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
     assert.equal(wishlists.stores.microsoft.balanceRange, 'LAST_2_YEARS');
     assert.deepEqual(wishlists.stores.microsoft.balances['Game Store Chronicle'], { count: 1, partial: false });
     assert.equal(wishlists.stores.microsoft.games.NOEMA.count, null);
+    const advance = { store: 'steam-wishlist', continueHistory: true };
+    assert.equal((await post('sync', { ...advance, store: 'steam' })).status, 400);
+    await database.prepare("UPDATE sales_sync_state SET last_success='2025-01-01T00:00:00Z' WHERE store='steam-wishlist'").run();
+    assert.deepEqual(await (await post('sync', advance)).json(), { state: 'running' });
+    assert.equal((await (await get('wishlists')).json()).stores.steam.games.NOEMA.days, 6);
+    assert.deepEqual(await (await post('sync', advance)).json(), { state: 'running' });
+    assert.equal((await (await get('wishlists')).json()).stores.steam.games.NOEMA.days, 6, 'Rate-limit overlapping browser requests.');
     const wishlistRows = await database.prepare("SELECT payload FROM sales_sync_state WHERE store LIKE 'microsoft-wishlist%'").all();
     assert.doesNotMatch(JSON.stringify([wishlistRows.results, wishlists]), /private-wishlist-owner|fixture|test-access/);
 

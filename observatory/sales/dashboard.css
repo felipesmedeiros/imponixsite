@@ -121,6 +121,7 @@ tbody th { font-weight: 600; }
 .wishlists-table tfoot th { padding-left: 10px; }
 .wishlists-table .wish-combined { color: var(--microsoft); font-weight: 650; }
 .panel #wishlist-basis { border-top: none; }
+#wishlist-history { margin-top: 12px; }
 td { font-variant-numeric: tabular-nums; }
 .game-link { border: 0; padding: 0; background: none; color: var(--steam); text-align: left; text-underline-offset: .2em; }
 .game-link:hover { text-decoration: underline; }

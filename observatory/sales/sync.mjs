@@ -125,12 +125,26 @@ export async function handleSalesSync(request, env, { headers, json, readJson, f
     return json(request.method === 'HEAD' ? {} : await publicStatus(db, settings));
   }
 
-  let store;
-  try { ({ store } = await readJson(request)); } catch { return json({ error: 'Select a storefront.' }, 400); }
+  let store, continueHistory;
+  try { ({ store, continueHistory } = await readJson(request)); } catch { return json({ error: 'Select a storefront.' }, 400); }
+  if (continueHistory && store !== 'steam-wishlist') return json({ error: 'Only Steam wishlist history can be continued.' }, 400);
   const connections = { ...settings, ...wishlistConfigs(settings) };
   if (!Object.hasOwn(connections, store) || !connections[store]) return json({ error: 'Connect this storefront first.' }, 409);
   const now = Date.now();
   const row = await acquire(db, store, now, true);
+  // An open dashboard can advance one bounded batch at a time. The same lease
+  // and checkpoint are shared with cron, which resumes if the tab closes.
+  if (continueHistory) {
+    if (!row) return json({ state: 'running' });
+    try {
+      if (row.state !== 'running' || now - Date.parse(row.last_success) < 5000) return json({ state: row.state });
+      const result = await syncSteamWishlists(db, row, settings.steam, now, fetcher);
+      await finishSync(db, row, result, now);
+      return json({ state: result.state });
+    } finally {
+      await release(db, row);
+    }
+  }
   if (!row) return json({ error: 'A sync is already running.' }, 409);
   try {
     if (store === 'microsoft' && (!row.credential || row.state === 'authorization')) {

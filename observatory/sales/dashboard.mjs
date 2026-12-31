@@ -416,6 +416,7 @@ function renderWishlists() {
   $('wishlists-period').textContent = `Additions from ${start} to ${end} (UTC) and estimated outstanding wishlists through ${end}. * indicates incomplete coverage.`;
   const rows = games.filter(game => (!selectedGame || nameKey(game.name) === selectedGame)
     && storefronts.some(store => game[store]?.length));
+  $('wishlist-history').hidden = !storefronts.includes('steam') || wishlists.stores.steam.state !== 'running';
   renderWishlistTable(rows, storefronts);
   const notes = [];
   if (storefronts.includes('steam')) notes.push('Steam balance uses reported additions since tracking began, minus deletions, purchases and gifts.');
@@ -579,6 +580,26 @@ let syncTimer;
 let syncRequest = 0;
 const lastSyncSuccess = new Map();
 const pending = state => ['queued', 'running', 'export-expired'].includes(state);
+
+async function continueWishlistHistory() {
+  const button = $('wishlist-history');
+  button.disabled = true;
+  status('wishlist-history-notice', 'Loading Steam history while this tab is open. Scheduled sync will continue if you close it.');
+  try {
+    while (wishlists.stores.steam.state === 'running') {
+      const { state } = await request({ method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ store: 'steam-wishlist', continueHistory: true }) }, syncApi);
+      if (state !== 'running') break;
+      await new Promise(resolve => setTimeout(resolve, 5500));
+    }
+    status('wishlist-history-notice');
+  } catch {
+    status('wishlist-history-notice', 'Faster loading paused. Scheduled sync will continue automatically.');
+  } finally {
+    button.disabled = false;
+    await loadSync();
+  }
+}
 
 async function loadSync() {
   clearTimeout(syncTimer);
@@ -780,6 +801,7 @@ $('import-form').addEventListener('change', () => { resetReview(); updateImportH
 $('import-form').addEventListener('submit', review);
 $('import-save').addEventListener('click', save);
 for (const store of syncKeys) $(store + '-sync-run').addEventListener('click', () => queueSync(store));
+$('wishlist-history').addEventListener('click', continueWishlistHistory);
 $('microsoft-connect').addEventListener('click', connectMicrosoft);
 const returned = new URLSearchParams(window.location.search).get('microsoft');
 if (returned) {
