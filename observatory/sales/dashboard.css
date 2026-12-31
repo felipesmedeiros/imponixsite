@@ -63,6 +63,11 @@ select { appearance: none; padding-right: 33px; background-image: linear-gradien
 .metric output { display: block; white-space: nowrap; font-size: min(2.1rem, calc(156cqi / var(--amount-length, 9))); letter-spacing: -.045em; font-weight: 750; font-variant-numeric: tabular-nums; }
 .metric-rate { margin: 7px 0 0; color: var(--muted); font-size: .8125rem; line-height: 1.35; }
 .metric-rate strong { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.code-split { display: flex; flex-wrap: wrap; justify-content: end; gap: 2px .7em; color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums; }
+.code-split > span { white-space: nowrap; }
+.metric .code-split { justify-content: start; font-size: .8125rem; margin-top: 6px; }
+td .code-split { margin-top: 3px; }
+.panel .code-note { border-top: 1px solid var(--line); padding-top: 10px; font-size: .8125rem; }
 .partial-amount { margin-inline-start: .18em; color: #ffd59f; font-size: .7rem; font-weight: 650; letter-spacing: normal; }
 .panel { padding: 22px; }
 .panel-heading { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 19px; }

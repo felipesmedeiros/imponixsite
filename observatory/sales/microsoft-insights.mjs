@@ -75,7 +75,8 @@ export async function syncMicrosoftInsights(db, row, config, now, fetcher = fetc
     payload.nextHistoryAt = now;
     payload.financeQueries = true;
   }
-  if (!payload.prepaidHistoryLoaded) payload.nextHistoryAt = now;
+  // Re-read the three-month history once for accounts that saved only code totals.
+  if (!payload.prepaidSplitLoaded) payload.nextHistoryAt = now;
   const mode = reportId ? pendingMode ?? 'daily'
     : !payload.queryId || now >= (payload.nextHistoryAt ?? Infinity) ? 'daily' : 'hourly';
   try {
@@ -166,7 +167,7 @@ async function syncAcquisitions(db, config, now, fetcher, mode, payload, reportI
   const recentThrough = new Date(requestedAt).toISOString().slice(0, 10);
   const { daily, hourlyGames } = await mergeAcquisitions(db, incoming, months, mode, recentFrom, recentThrough, payload.hourlyGames);
   const reports = monthlyAcquisitions(daily, months);
-  if (mode === 'daily') payload.prepaidHistoryLoaded = true;
+  if (mode === 'daily') payload.prepaidSplitLoaded = true;
   if (mode === 'daily' || !payload.nextHistoryAt) payload.nextHistoryAt = now + oneDay;
   return { payload: { ...payload, hourlyGames }, reports, daily, complete: true, state: Object.keys(reports).length ? 'ready' : 'empty',
     nextAt: now + (mode === 'daily' || payload.nextHistoryAt <= now ? fiveMinutes : refreshInterval) };
@@ -252,7 +253,7 @@ async function mergeAcquisitions(db, incoming, months, mode, from, to, savedHour
         const next = combined.get(key);
         if (!next) combined.set(key, row);
         else if (onlyPrepaidCodes(next) && row.units > 0) {
-          combined.set(key, { ...row, prepaid: next.prepaid, prepaidPartial: next.prepaidPartial });
+          combined.set(key, { ...row, prepaid: next.prepaid, prepaidSplit: next.prepaidSplit, prepaidPartial: next.prepaidPartial });
         }
       }
     } else if (day === to) {

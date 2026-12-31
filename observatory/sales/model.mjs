@@ -81,6 +81,16 @@ export function matchingGame(store, productId, productName) {
 
 export const onlyPrepaidCodes = row => row.prepaid > 0 && row.units === 0 && row.gross === 0;
 
+// Older snapshots only have a total. Any remainder stays unclassified.
+export function sumPrepaidSplit(rows) {
+  let paid = 0, free = 0;
+  for (const row of rows) {
+    paid += row.prepaidSplit?.paid ?? 0;
+    free += row.prepaidSplit?.free ?? 0;
+  }
+  return { paid, free };
+}
+
 function rowsForMetric(rows, key) {
   if (key === 'prepaid') return rows.filter(row => row.store !== 'steam');
   if (key === 'units' || key === 'gross') return rows;
@@ -98,6 +108,7 @@ export function sumMetrics(rows) {
     const covered = applicable.filter(row => row[key] != null);
     if (!covered.length) continue;
     totals[key] = covered.reduce((sum, row) => sum + row[key], 0);
+    if (key === 'prepaid' && totals[key]) totals.prepaidSplit = sumPrepaidSplit(covered);
     const partial = key + 'Partial';
     if (covered.length !== applicable.length || covered.some(row => row[partial])) totals[partial] = true;
   }
@@ -124,6 +135,7 @@ export function summarizeReportedMetrics(rows) {
       value: values.length ? values.reduce((sum, value) => sum + value, 0) : null,
       reported: values.length,
       total: applicable.length,
+      ...(key === 'prepaid' && values.some(value => value > 0) && { prepaidSplit: sumPrepaidSplit(applicable) }),
       ...(applicable.some(row => row.estimated?.[key]) && { estimated: true }),
       ...(applicable.some(row => row[key + 'Partial'] || row.partialEstimate?.[key]) && { partial: true }),
     }];
@@ -171,6 +183,7 @@ export function mergeSalesReports(reports) {
       rows.set(key, { ...row, units: statement.get(key)?.units ?? paid.units ?? row.units ?? insight.units,
         gross: statement.get(key)?.gross ?? paid.gross ?? row.gross ?? insight.gross,
         ...(insight.prepaid != null && { prepaid: insight.prepaid }),
+        ...(insight.prepaidSplit && { prepaidSplit: insight.prepaidSplit }),
         ...(insight.prepaidPartial && { prepaidPartial: true }),
         ...(insight.estimatedNet != null && { estimatedNet: insight.estimatedNet }),
         ...(insight.estimatedEarnings != null && { estimatedEarnings: insight.estimatedEarnings }),
@@ -236,6 +249,13 @@ export function validateReport(value, { automatic = false } = {}) {
       if (row.prepaid != null) {
         if (!validNumber(row.prepaid, 1e9) || row.prepaid < 0) throw new Error('Check the prepaid codes for ' + game + '.');
         metrics.prepaid = row.prepaid;
+        if (row.prepaidSplit != null) {
+          const { paid, free } = row.prepaidSplit;
+          if (![paid, free].every(count => validNumber(count, 1e9) && count >= 0) || paid + free > row.prepaid) {
+            throw new Error('Check the paid and free prepaid codes for ' + game + '.');
+          }
+          metrics.prepaidSplit = { paid, free };
+        }
         if (row.prepaidPartial === true) metrics.prepaidPartial = true;
       }
       for (const key of estimateKeys) {

@@ -302,6 +302,16 @@ export function microsoftXboxAcquisitionReports(data, productId, game, months) {
   })), months, { date: 'datestamp', name: 'titlename', daily: true });
 }
 
+function prepaidSplit(row, units) {
+  // The redemption price says nothing about payment to an outside seller.
+  // Do not round a small positive amount to zero or coerce a blank to zero.
+  const raw = row.purchasepriceusdamount;
+  const price = /^\+?\d+(?:\.\d+)?$/.test(raw) ? Number(raw) : null;
+  // A positive total across several orders can include zero-price codes.
+  const paid = price > 0 && (units === 1 || row.orderid) ? units : 0;
+  return { paid, free: price === 0 ? units : 0 };
+}
+
 function acquisitionReports(data, months, { date, name, daily, includePrepaid = false }) {
   const byMonth = new Map();
   for (const row of data) {
@@ -319,7 +329,7 @@ function acquisitionReports(data, months, { date, name, daily, includePrepaid = 
     let amounts;
     if (prepaid) {
       if (!units) continue;
-      amounts = { units: 0, gross: 0, prepaid: units };
+      amounts = { units: 0, gross: 0, prepaid: units, prepaidSplit: prepaidSplit(row, units) };
     } else {
       const gross = number(row.purchasepriceusdamount, 'Purchase price (USD)', false, { extendedPrecision: true });
       if (units === null && gross === null) continue;

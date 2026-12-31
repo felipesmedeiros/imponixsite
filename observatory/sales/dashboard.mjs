@@ -1,4 +1,4 @@
-import { countMetric, firstSalesDay, firstSalesMonth, games, includesMonth, isSelectableSalesDay, mergeSalesReports, moneyScale, nameKey, refundShare, salesInRange, salesMonthEnd, salesTrendPeriods, salesWithEarnings, stores, summarizeReportedMetrics } from './model.mjs';
+import { countMetric, firstSalesDay, firstSalesMonth, games, includesMonth, isSelectableSalesDay, mergeSalesReports, moneyScale, nameKey, refundShare, salesInRange, salesMonthEnd, salesTrendPeriods, salesWithEarnings, stores, summarizeReportedMetrics, sumPrepaidSplit } from './model.mjs';
 import { parseReport } from './report.mjs';
 import { initReleaseCalendar } from './calendar.mjs';
 
@@ -19,7 +19,7 @@ const trendMeasures = {
   net: { title: 'Sales', description: 'Net sales before storefront fees, in USD.' },
   earnings: { title: 'Earnings', description: 'Imponix’s share after storefront fees, in USD.' },
   units: { title: 'Paid copies', description: 'Paid copies reported by each storefront.' },
-  prepaid: { title: 'Prepaid codes', description: 'Code redemptions reported by Xbox / Microsoft Store.' },
+  prepaid: { title: 'Prepaid codes', description: 'Paid and free codes by Microsoft redemption price.' },
 };
 const trendCountLabels = { units: ['paid copy', 'paid copies'], prepaid: ['prepaid code', 'prepaid codes'] };
 const storeKeys = Object.keys(stores);
@@ -46,6 +46,20 @@ function isPartial(metric) {
   return metric.partial || (metric.reported > 0 && metric.reported < metric.total);
 }
 
+function codeLabels(metric) {
+  if (!metric?.value) return [];
+  const { paid, free } = metric.prepaidSplit ?? { paid: 0, free: 0 };
+  const unknown = metric.value - paid - free;
+  const labels = paid || free ? [copies.format(paid) + ' paid', copies.format(free) + ' free'] : [];
+  if (unknown) labels.push(copies.format(unknown) + ' unknown');
+  return labels;
+}
+
+function renderCodeSplit(metric, container = el('span', undefined, 'code-split')) {
+  container.replaceChildren(...codeLabels(metric).map(label => el('span', label)));
+  return container;
+}
+
 function renderMetric(element, key, metric) {
   const value = (metric?.estimated ? '≈' : '') + formatted(key, metric?.value);
   const partial = metric && isPartial(metric);
@@ -59,6 +73,7 @@ function renderMetric(element, key, metric) {
     coverage.setAttribute('aria-label', `Partial. ${coverage.title}.`);
     element.append(coverage);
   }
+  if (key === 'prepaid' && metric?.value && element.matches('td')) element.append(renderCodeSplit(metric));
   return element;
 }
 
@@ -100,14 +115,15 @@ function populateFilters() {
 
 function trendTotal(summaries) {
   const total = { value: null, reported: 0, total: 0, estimated: false, partial: false };
-  for (const summary of summaries) {
-    if (!summary) continue;
+  const available = summaries.filter(Boolean);
+  for (const summary of available) {
     if (summary.value != null) total.value = (total.value ?? 0) + summary.value;
     total.reported += summary.reported;
     total.total += summary.total;
     total.estimated ||= Boolean(summary.estimated);
     total.partial ||= Boolean(summary.partial);
   }
+  if (available.some(summary => summary.prepaidSplit)) total.prepaidSplit = sumPrepaidSplit(available);
   return total;
 }
 
@@ -120,14 +136,16 @@ function secondaryTrendCounts(metric, totals) {
     && (key !== 'prepaid' || totals[key].value > 0));
 }
 
-function renderTrendAmounts(metric, totals) {
+function renderTrendAmounts(metric, totals, tooltip = false) {
   const amounts = el('span', undefined, 'trend-values');
   amounts.append(renderMetric(el('span'), metric, totals?.[metric]));
+  if (metric === 'prepaid' && totals?.prepaid?.value) amounts.append(renderCodeSplit(totals.prepaid));
   for (const key of secondaryTrendCounts(metric, totals)) {
     const count = totals[key];
     const countLine = renderMetric(el('span', undefined, 'trend-copies'), key, count);
     countLine.append(' ' + trendCountLabel(key, count.value));
     amounts.append(countLine);
+    if (tooltip && key === 'prepaid') amounts.append(renderCodeSplit(count));
   }
   return amounts;
 }
@@ -175,7 +193,7 @@ function renderTrend(sales, selectedStore, range, grouping, message) {
   const positiveMax = Math.max(...points.map(point => point.positive));
   const scale = Math.max(1, negativeMax + positiveMax);
   const percentage = value => (value / scale * 100) + '%';
-  trend.replaceChildren(...points.map(({ period, storefronts, positive, negative }) => {
+  trend.replaceChildren(...points.map(({ period, storefronts, negative }) => {
     const row = el('div', undefined, 'trend-row');
     const date = el('time', byDay ? dayFormat.format(new Date(period + 'T00:00:00Z')) : monthLabel(period));
     date.dateTime = period;
@@ -203,7 +221,8 @@ function renderTrend(sales, selectedStore, range, grouping, message) {
     amount.classList.add('trend-total');
     const button = el('button', undefined, 'trend-bar');
     button.type = 'button';
-    const label = [metric, ...secondaryTrendCounts(metric, totals)].map(key => trendValueLabel(key, totals[key])).join(', ');
+    const labels = [metric, ...secondaryTrendCounts(metric, totals)].map(key => trendValueLabel(key, totals[key]));
+    const label = [...labels, ...codeLabels(totals.prepaid)].join(', ');
     button.setAttribute('aria-label', `${date.textContent}, ${label}`);
     button.append(date, track, amount);
 
@@ -213,7 +232,7 @@ function renderTrend(sales, selectedStore, range, grouping, message) {
     button.setAttribute('aria-describedby', detail.id);
     for (const { store, totals } of storefronts) {
       const line = el('div', undefined, 'trend-tooltip-line ' + store);
-      line.append(el('span', stores[store], 'trend-tooltip-store'), renderTrendAmounts(metric, totals));
+      line.append(el('span', stores[store], 'trend-tooltip-store'), renderTrendAmounts(metric, totals, true));
       detail.append(line);
     }
     row.addEventListener('pointerleave', () => row.removeAttribute('data-dismissed'));
@@ -388,6 +407,8 @@ function render() {
   const rows = sales.flatMap(report => report.rows.map(row => ({ ...row, store: report.store })));
   const totals = summarizeReportedMetrics(rows);
   for (const key of dashboardMetrics) renderMetric($(key), key, totals[key]);
+  $('prepaid-detail').hidden = $('code-note').hidden = !totals.prepaid.value;
+  renderCodeSplit(totals.prepaid, $('prepaid-split'));
   const shareLine = $('refund-share');
   if (shareLine) {
     const share = refundShare(rows);

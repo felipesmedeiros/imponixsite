@@ -4,7 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { microsoftInsightsReports, microsoftXboxAcquisitionReports, parseReport, reportWithMapping } from '../observatory/sales/report.mjs';
-import { firstSalesDay, groupByGame, isSalesDay, isSelectableSalesDay, mergeSalesReports, refundShare, salesInRange, salesTrendPeriods, salesWithEarnings, summarizeReportedMetrics, sumMetrics } from '../observatory/sales/model.mjs';
+import { firstSalesDay, groupByGame, isSalesDay, isSelectableSalesDay, mergeSalesReports, refundShare, salesInRange, salesTrendPeriods, salesWithEarnings, summarizeReportedMetrics, sumMetrics, validateReport } from '../observatory/sales/model.mjs';
 
 const steam = [
   'report_month,product_id,product_name,paid_units,gross_sales_usd,refunds_usd,publisher_earnings_usd',
@@ -112,7 +112,37 @@ test('Microsoft code redemptions stay separate from paid copies and sales amount
     [4, 5, 180000, 126000, undefined]);
   const [report] = salesWithEarnings([{ store: 'microsoft', rows: [paid, redeemed] }]);
   const totals = summarizeReportedMetrics([...report.rows, { store: 'steam', units: 1 }]);
-  assert.deepEqual(totals.prepaid, { value: 5, reported: 2, total: 2 });
+  assert.deepEqual(totals.prepaid, { value: 5, reported: 2, total: 2, prepaidSplit: { paid: 0, free: 0 } },
+    'A positive aggregate without individual prices and a missing price are both unclassified.');
+});
+
+test('Microsoft code totals retain paid, zero-price and unclassified redemptions across days and games', () => {
+  const csv = [
+    'DateStamp,TitleName,ProductId,AcquisitionType,PurchaseQuantity,PurchasePriceUSDAmount,SandboxId',
+    `${month}-01,NOEMA,9P8B0VS2RP9N,Prepaid Code,1,4.99,RETAIL`,
+    `${month}-01,NOEMA,9P8B0VS2RP9N,Prepaid code,3,0.0000,RETAIL`,
+    `${month}-01,NOEMA,9P8B0VS2RP9N,Free,11,0,RETAIL`,
+    `${month}-01,NOEMA,9P8B0VS2RP9N,Prepaid Code,30,0,TEST`,
+    `${month}-02,NOEMA,9P8B0VS2RP9N,Prepaid Code,1,,RETAIL`,
+    `${month}-02,NOEMA,9P8B0VS2RP9N,Prepaid Code,1,0.000001,RETAIL`,
+    `${month}-02,Game Store Chronicle,9NPNG9SC6W4W,Prepaid Code,1,0,RETAIL`,
+  ].join('\n');
+  const daily = microsoftInsightsReports(csv, [month], { daily: true });
+  const rows = groupByGame(Object.values(daily).flat());
+  assert.deepEqual(rows, microsoftInsightsReports(csv, [month])[month]);
+  assert.deepEqual(rows[0].prepaidSplit, { paid: 2, free: 3 });
+  assert.equal(rows[0].prepaid, 6);
+  const snapshot = rows => validateReport({ store: 'microsoft', kind: 'microsoft-insights', month, revision: 0, rows }, { automatic: true });
+  const [report] = mergeSalesReports([snapshot(rows)]);
+  const totals = summarizeReportedMetrics(report.rows);
+  assert.deepEqual(totals.prepaid, { value: 7, reported: 2, total: 2, prepaidSplit: { paid: 2, free: 4 } });
+  assert.equal(totals.units.value, 0);
+  assert.equal(totals.gross.value, 0);
+  const legacy = { game: 'NOEMA', prepaid: 9, units: 0, gross: 0 };
+  assert.deepEqual(summarizeReportedMetrics([rows[0], legacy]).prepaid,
+    { value: 15, reported: 2, total: 2, prepaidSplit: { paid: 2, free: 3 } });
+  assert.throws(() => snapshot([{ ...legacy, prepaidSplit: { paid: 2, free: 8 } }]), /paid and free/);
+  assert.throws(() => snapshot([{ ...legacy, prepaidSplit: { paid: -1, free: 3 } }]), /paid and free/);
 });
 
 test('Xbox monthly estimates retain the dates with known amounts and mark missing coverage', () => {
@@ -243,6 +273,8 @@ test('built Worker serves private sales, isolates D1 data and safely handles rep
     assert.match(html, /Imponix earnings/);
     assert.match(html, /id="release-calendar"/);
     assert.match(html, /id="trend-group"/);
+    assert.match(html, /id="prepaid-split"/);
+    assert.match(html, /id="code-note"/);
     assert.match(html, /<select id="trend-metric">[^\n]*<option value="units">Paid copies<\/option>/);
     assert.match(html, /<select id="trend-metric">[^\n]*<option value="prepaid">Prepaid codes<\/option>/);
     assert.match((await get(page + 'calendar.mjs')).headers.get('Content-Type'), /javascript/);

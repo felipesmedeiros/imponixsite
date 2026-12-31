@@ -353,6 +353,7 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
     const currentReports = (await (await get('reports')).json()).reports;
     const currentMicrosoft = currentReports.find(report => report.kind === 'microsoft-insights' && report.month === today.slice(0, 7));
     assert.equal(currentMicrosoft.rows.find(row => row.game === 'NOEMA').prepaid, 1);
+    assert.deepEqual(currentMicrosoft.rows.find(row => row.game === 'NOEMA').prepaidSplit, { paid: 0, free: 1 });
     const oldAfterHourly = await (await get('reports?from=' + day + '&to=' + day)).json();
     assert.deepEqual(oldAfterHourly.daily, daily);
 
@@ -380,5 +381,10 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
     hourlyCodeOnly = true;
     const withCodes = (await refreshAcquisitions())[yesterday];
     assert.deepEqual([withCodes.prepaid, withCodes.units, withCodes.gross, withCodes.estimatedEarnings], [3, 4, 160000, 105000]);
+    assert.deepEqual(withCodes.prepaidSplit, { paid: 0, free: 3 });
+    await database.prepare("UPDATE sales_sync_state SET payload=json_remove(json_set(payload,'$.prepaidHistoryLoaded',1),'$.prepaidSplitLoaded') WHERE store='microsoft-insights'").run();
+    const backfilled = await refreshAcquisitions();
+    assert.equal(backfilled[yesterday].prepaid, 0, 'An installation with only past totals must re-read the full daily history.');
+    assert.deepEqual(backfilled[today].prepaidSplit, { paid: 0, free: 1 }, 'Preserve current hourly pricing during a daily refresh.');
   } finally { await runtime.dispose(); }
 });
