@@ -5,9 +5,8 @@ export class HistoryStore {
   emptyHistory() { return { version: 1, appId: this.catalog.appId, snapshots: [], reports: [] }; }
   async row({ initialize = false } = {}) {
     let row = await this.db.prepare('SELECT * FROM observatory_history WHERE stream = ?').bind(this.catalog.stream).first();
-    // Full has never had a source history. Reads show an empty edition without
-    // writing anything; its first explicit download/report may start a history.
-    if (!row && this.catalog.stream === 'photoncytosis-full') {
+    // New dashboards start empty. Only a download or report creates their row.
+    if (!row && this.catalog.initialize) {
       if (!initialize) return null;
       await this.db.prepare('INSERT OR IGNORE INTO observatory_history (stream, app_id, body) VALUES (?, ?, ?)')
         .bind(this.catalog.stream, this.catalog.appId, JSON.stringify(this.emptyHistory())).run();

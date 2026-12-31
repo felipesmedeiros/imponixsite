@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { Miniflare } from 'miniflare';
-import { catalogFor, validateHistory } from '../observatory/catalogs.mjs';
+import { allCatalogs, archivedCatalogs, catalogFor, validateHistory } from '../observatory/catalogs.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const args = process.argv.slice(2);
@@ -85,10 +85,16 @@ try {
   const local = path => runtime.dispatchFetch(`http://localhost${path}`);
   for (const file of originals.filter(f => f.kind === 'current')) {
     const slug = file.stream.startsWith('photoncytosis') ? 'photoncytosis' : file.stream;
-    const catalog = catalogFor(slug, file.appId);
+    const archived = archivedCatalogs().find(catalog => catalog.stream === file.stream);
+    const catalog = archived ?? catalogFor(slug, file.appId);
     const base = `/observatory/${slug}/api/`;
     const source = validateHistory(JSON.parse(file.body), catalog);
-    const response = await local(`${base}${slug === 'noema' ? 'snapshots' : 'history'}?appId=${file.appId}`);
+    if (archived) {
+      assert.equal((await local(base + 'history?appId=' + file.appId)).status, 400);
+      summaries.push({ stream: file.stream, snapshots: source.snapshots.length, archived: true });
+      continue;
+    }
+    const response = await local(base + 'history?appId=' + file.appId);
     assert.equal(response.status, 200);
     assert.match(response.headers.get('Cache-Control'), /no-store/);
     assert.match(response.headers.get('X-Robots-Tag'), /noindex/);
@@ -103,9 +109,12 @@ try {
     }
     summaries.push({ stream: file.stream, snapshots: source.snapshots.length, archiveAndHistoryMatch: true });
   }
-  const full = await local('/observatory/photoncytosis/api/history?appId=5372120');
-  assert.equal(full.status, 200); assert.deepEqual((await full.json()).snapshots, []);
-  for (const path of ['/', '/observatory/', '/observatory/gsc/', '/observatory/noema/', '/observatory/photoncytosis/']) {
+  for (const catalog of allCatalogs().filter(entry => entry.initialize)) {
+    const full = await local('/observatory/' + catalog.slug + '/api/history');
+    assert.equal(full.status, 200);
+    assert.deepEqual((await full.json()).snapshots, []);
+  }
+  for (const path of ['/', '/observatory/', ...allCatalogs().map(entry => '/observatory/' + entry.slug + '/')]) {
     assert.equal((await local(path)).status, 200, path);
   }
   const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');

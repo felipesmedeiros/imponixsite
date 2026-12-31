@@ -1,5 +1,6 @@
 {
   "gsc": { "root": "D:/Games/RetroGameStore/Tools/gsc-observatory", "package": "gsc-observatory", "dependencies": { "../../../Assets/Resources/GscObservatoryStats.json": "catalog.json", "../../../Assets/Resources/Sprites/UI/logo.jpg": "logo.jpg" } },
   "noema": { "root": "D:/Games/Noema/tools/demo-stats", "package": "noema-demo-stats", "dependencies": {} },
-  "photoncytosis": { "root": "D:/Games/Photoncytosis/Tools/photoncytosis-observatory", "package": "photoncytosis-observatory", "dependencies": { "../../../assets/observatory-stats.json": "catalog.json", "../../../assets/branding/photoncytosis-icon-master.png": "icon.png", "../../../assets/fonts/DepartureMono-Regular.otf": "font.otf", "../../../assets/Sprites/button-tiles.png": "button-tiles.png" } }
+  "photoncytosis": { "root": "D:/Games/Photoncytosis/Tools/photoncytosis-observatory", "package": "photoncytosis-observatory", "dependencies": { "../../../assets/observatory-stats.json": "catalog.json", "../../../steam/achievements/catalog.json": "achievements.json", "../../../assets/branding/photoncytosis-icon-master.png": "icon.png", "../../../assets/fonts/DepartureMono-Regular.otf": "font.otf", "../../../assets/Sprites/button-tiles.png": "button-tiles.png" } },
+  "muchi": { "root": "D:/Games/Muchi/tools/muchi-observatory", "package": "muchi-observatory", "dependencies": { "../../../assets/observatory/catalog.json": "catalog.json", "../../../assets/fonts/Baloo2-Variable.ttf": "Baloo2-Variable.ttf" }, "publicDependencies": { "../../../assets/fonts/OFL-Baloo2.txt": "OFL-Baloo2.txt" } }
 }

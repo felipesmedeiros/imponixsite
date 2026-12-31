@@ -14,7 +14,11 @@ export function validSnapshot(s, appId) {
     && s.unavailable && Object.values(s.unavailable).every(v => typeof v === 'string')
     && definitions.every(({key}) => s.totals[key] === null || (typeof s.totals[key] === 'number' && validTotal(s.totals[key]) !== null))
     && Object.keys(s.totals).every(key => definitions.some(d => d.key === key))
-    && achievementsFor(appId).every(({key}) => s.achievements[key] === null || validPercent(s.achievements[key]) !== null)
+    // Older full-game snapshots predate the twelve appended achievements.
+    // Keep those fields absent rather than inventing historical percentages.
+    && achievementsFor(appId).every(({key},index) =>
+      (index >= 4 && !Object.hasOwn(s.achievements,key))
+      || s.achievements[key] == null || validPercent(s.achievements[key]) !== null)
     && Object.values(s.achievements).every(v => v === null || validPercent(v) !== null)
     && (appFor(appId).edition !== 'demo' || Object.keys(s.achievements).length === 0);
 }

@@ -10,7 +10,6 @@ import { handleSalesSync, salesSyncPaths } from './sales/sync.mjs';
 
 const headers = { 'Cache-Control': 'private, no-store, max-age=0', 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Vary': 'Cookie, Cf-Access-Jwt-Assertion', 'Content-Security-Policy': "frame-ancestors 'self'" };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8' } });
-const shape = (history, catalog) => catalog.slug === 'noema' ? { snapshots: history.snapshots } : history;
 async function readJson(request) {
   if (!request.headers.get('Content-Type')?.startsWith('application/json')) throw new Error('Use application/json.');
   const reader = request.body?.getReader();
@@ -27,14 +26,14 @@ async function readJson(request) {
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
   return JSON.parse(new TextDecoder().decode(bytes));
 }
-async function refresh(request, store, catalog, url) {
+async function refresh(store, catalog, url) {
   const row = await store.row({ initialize: true }), now = Date.now();
   const history = JSON.parse(row.body), latest = history.snapshots.at(-1);
   let job = row.job ? JSON.parse(row.job) : null;
   if (job && now - Date.parse(job.startedAt) > 10 * 60 * 1000) job = null;
   const requestedJob = url.searchParams.get('job');
   if (requestedJob && requestedJob !== job?.id) return json({ error: 'This download has finished or expired. Reload before downloading again.' }, 409);
-  if (!job && (now - row.last_attempt < 60000 || (latest && now - Date.parse(latest.fetchedAt) < 60000))) return json({ ...shape(await store.read(), catalog), cached: true });
+  if (!job && (now - row.last_attempt < 60000 || (latest && now - Date.parse(latest.fetchedAt) < 60000))) return json({ ...await store.read(), cached: true });
   const token = await store.lock(row, now);
   if (!token) return json({ error: 'Another history operation is running. Try again shortly.' }, 409);
   job ||= { id: crypto.randomUUID(), startedAt: new Date().toISOString(), responses: {} };
@@ -46,11 +45,11 @@ async function refresh(request, store, catalog, url) {
     }
     if (catalog.unchanged?.(result.snapshot, latest)) {
       await store.saveJob(row, token, null, now);
-      return json({ ...shape(await store.read(), catalog), cached: false, unchanged: true, checkedAt: result.snapshot.fetchedAt });
+      return json({ ...await store.read(), cached: false, unchanged: true, checkedAt: result.snapshot.fetchedAt });
     }
     history.snapshots.push(result.snapshot);
     await store.save(row, token, JSON.stringify(history), { lastAttempt: now });
-    return json({ ...shape(await store.read(), catalog), cached: false, unchanged: false });
+    return json({ ...await store.read(), cached: false, unchanged: false });
   } catch (error) {
     await store.saveJob(row, token, null, now);
     throw error;
@@ -78,7 +77,9 @@ export async function handleObservatory(request, env, { authorize, config = acce
   if (request.method === 'POST' && request.headers.get('Origin') !== url.origin) return json({ error: 'Same-origin requests are required.' }, 403);
   const path = url.pathname;
   if (path === '/observatory') return new Response(null, { status: 308, headers: { ...headers, Location: '/observatory/' } });
-  if (path === '/observatory/sales') return new Response(null, { status: 308, headers: { ...headers, Location: '/observatory/sales/' } });
+  if (/^\/observatory\/(sales|gsc|noema|photoncytosis|muchi|veil-of-shadows)$/.test(path)) {
+    return new Response(null, { status: 308, headers: { ...headers, Location: path + '/' + url.search } });
+  }
   if (path === '/observatory/sales/api/reports') return handleSalesReports(request, env.OBSERVATORY_DB, json, readJson);
   if (path === '/observatory/sales/api/threshold') return handleThreshold(request, env.OBSERVATORY_DB, json);
   if (salesSyncPaths.has(path)) {
@@ -94,15 +95,19 @@ export async function handleObservatory(request, env, { authorize, config = acce
     return new Response(request.method === 'HEAD' ? null : body, { headers: { ...headers, 'Content-Type': asset[0] } });
   }
   if (!env.OBSERVATORY_DB) return json({ error: 'Observatory storage is not configured.' }, 503);
-  const match = /^\/observatory\/(gsc|noema|photoncytosis)\/api\/(history|snapshots|archive\.json|snapshot\.csv|refresh|reports|health)$/.exec(path);
+  const match = /^\/observatory\/(gsc|noema|photoncytosis|muchi|veil-of-shadows)\/api\/(catalog|history|snapshots|archive\.json|snapshot\.csv|refresh|reports|health)$/.exec(path);
   if (!match) return json({ error: 'Unknown Observatory endpoint.' }, 404);
   let catalog;
-  try { catalog = catalogFor(match[1], url.searchParams.get('appId')); } catch { return json({ error: 'Choose a valid game edition.' }, 400); }
+  try { catalog = catalogFor(match[1], url.searchParams.get('appId')); } catch { return json({ error: 'Choose a valid full-game Steam App ID.' }, 400); }
   const action = match[2], store = new HistoryStore(env.OBSERVATORY_DB, catalog);
   const method = ['refresh', 'reports'].includes(action) ? 'POST' : 'GET';
   if (request.method !== method && !(method === 'GET' && request.method === 'HEAD')) return json({ error: 'Method not allowed.' }, 405);
   try {
-    if (action === 'refresh') return await refresh(request, store, catalog, url);
+    if (action === 'refresh') return await refresh(store, catalog, url);
+    if (action === 'catalog') {
+      const { appId, name, platforms, description, stats, achievements } = catalog;
+      return json({ appId, name, platforms, description, stats, achievements });
+    }
     if (action === 'reports') {
       if (!catalog.validateReport) return json({ error: 'Reports are not supported by this dashboard.' }, 404);
       let report;
@@ -118,7 +123,7 @@ export async function handleObservatory(request, env, { authorize, config = acce
     }
     const history = await store.read();
     if (action === 'health') return json({ appId: catalog.appId, snapshots: history.snapshots.length, reports: history.reports?.length || 0 });
-    if (action === 'history' || action === 'snapshots') return json(shape(history, catalog));
+    if (action === 'history' || action === 'snapshots') return json(history);
     if (action === 'archive.json') return new Response(JSON.stringify({ ...history, catalog: { stats: catalog.stats, achievements: catalog.achievements } }, null, 2), { headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="${catalog.filename}-archive.json"` } });
     if (action === 'snapshot.csv' && catalog.csv) {
       const snapshot = history.snapshots.find(s => s.id === url.searchParams.get('snapshot'));

@@ -2,8 +2,9 @@ import { build } from 'vite';
 import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { resolve, extname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { noema, veilOfShadows } from '../observatory/gameplay/catalogs.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.otf': 'font/otf', '.svg': 'image/svg+xml' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.otf': 'font/otf', '.ttf': 'font/ttf', '.svg': 'image/svg+xml' };
 
 function withPrivateNav(html, page) {
   const currentObservatory = page === 'sales' ? '' : page === 'hub' ? ' aria-current="page"' : ' aria-current="location"';
@@ -24,7 +25,7 @@ function withPrivateNav(html, page) {
 
 export async function buildObservatories() {
   const assets = {};
-  for (const slug of ['gsc', 'noema', 'photoncytosis']) {
+  for (const slug of ['gsc', 'photoncytosis', 'muchi']) {
     const appRoot = resolve(root, 'observatory/vendor', slug);
     const outDir = resolve(root, '.observatory-build', slug);
     await build({ configFile: false, root: appRoot, base: `/observatory/${slug}/`, logLevel: 'warn', build: { outDir, emptyOutDir: true, sourcemap: false } });
@@ -43,8 +44,14 @@ export async function buildObservatories() {
     }
     await collect(outDir);
   }
+  const gamePage = await readFile(resolve(root, 'observatory/gameplay/index.html'), 'utf8');
+  for (const game of [noema, veilOfShadows]) {
+    const html = withPrivateNav(gamePage.replaceAll('__GAME__', game.name), game.slug);
+    assets['/observatory/' + game.slug + '/index.html'] = [types['.html'], Buffer.from(html).toString('base64')];
+  }
   const pages = { 'hub.html': 'hub', 'sales/index.html': 'sales' };
-  for (const name of ['hub.html', 'hub.css', 'private-nav.css', 'bridge.js', 'sales/index.html', 'sales/dashboard.css', 'sales/dashboard.mjs', 'sales/calendar.mjs', 'sales/report.mjs', 'sales/model.mjs']) {
+  for (const name of ['hub.html', 'hub.css', 'private-nav.css', 'bridge.js', 'gameplay/dashboard.css', 'gameplay/dashboard.mjs',
+    'sales/index.html', 'sales/dashboard.css', 'sales/dashboard.mjs', 'sales/calendar.mjs', 'sales/report.mjs', 'sales/model.mjs']) {
     const source = await readFile(resolve(root, 'observatory', name));
     const bytes = pages[name] ? Buffer.from(withPrivateNav(source.toString(), pages[name])) : source;
     assets[`/observatory/${name}`] = [types[extname(name)], bytes.toString('base64')];

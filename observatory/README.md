@@ -23,6 +23,18 @@ synchronization never import or replace database contents.
 
 This follows [Cloudflare's JWT validation guidance](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/).
 
+## Gameplay dashboards
+
+The hub opens the released Steam apps for Game Store Chronicle (`3463400`),
+Photoncytosis (`5372120`), NOEMA (`5253880`), Muchi (`5473030`) and Veil of
+Shadows (`2613120`). NOEMA's gameplay measurements come from Steam. Its Xbox
+sales are available in the Sales dashboard.
+
+Select **Download Steam data** to save a snapshot. The newer dashboards show an
+empty history until the first download. Steam totals compare across snapshots
+from the same app. The retired NOEMA and Photoncytosis demo histories remain
+in D1 under the original stream names for archival verification.
+
 ## Local verification without publication
 
 Build and run the security/storage tests:
@@ -45,12 +57,11 @@ The helper uses Miniflare supplied with Wrangler and enumerates the production
 build's modules explicitly, including its dynamic imports.
 
 The helper requires a validated manifest and matching `d1-verification.json`.
-It verifies hashes, imports only into disposable local D1, checks the 28 GSC,
-40 NOEMA and 12 Photoncytosis Demo snapshots, compares complete API/JSON/CSV
-exports with source data, and rechecks all five original archives byte for byte.
-The full edition has no source history; reading it shows an empty state without
-inserting a row. Its first explicitly requested download/report can start one.
-Missing histories for the other editions remain errors.
+It verifies hashes, imports only into disposable local D1, and compares Game
+Store Chronicle's API/JSON/CSV exports with source data. It verifies the retired
+demo archives byte for byte and confirms the retired app IDs are outside the
+active dashboard API. The newer full-game dashboards start with empty histories
+when using this backup.
 
 Signed authentication tests use ephemeral local keys with the real application
 configuration. They check accepted owner tokens, rejected outsiders, wrong

@@ -1,0 +1,22 @@
+{
+  "appId": 5372120,
+  "version": 2,
+  "achievements": [
+    {"id":"ACH_FEEDING_GROUND","name":"New feeding ground","description":"Move to a new feeding location and absorb its light."},
+    {"id":"ACH_GROWING_COLONY","name":"Growing colony","description":"Sustain two healthy organisms for one biological minute."},
+    {"id":"ACH_FIRST_CURE","name":"First cure","description":"Cure an infected cell with one of your defenders."},
+    {"id":"ACH_SURVIVOR","name":"Survivor","description":"Survive infection and keep your healthy population clean for thirty biological seconds."},
+    {"id":"ACH_FIRST_SEQUENCE","name":"First sequence","description":"Sequence your first DNA gene."},
+    {"id":"ACH_INHERITED_GENOME","name":"In the family","description":"Start a healthy subject with an expressed inherited gene."},
+    {"id":"ACH_GENE_EFFECT","name":"Genes at work","description":"Observe an inherited gene perform a real effect in healthy tissue."},
+    {"id":"ACH_FIVE_GENES","name":"A growing library","description":"Sequence five different DNA genes."},
+    {"id":"ACH_COMPLETE_LIBRARY","name":"The complete code","description":"Sequence all twenty DNA genes."},
+    {"id":"ACH_BATTERY","name":"Living battery","description":"Develop a healthy Battery cell."},
+    {"id":"ACH_COLLECTOR","name":"Light collector","description":"Develop a healthy Collector cell."},
+    {"id":"ACH_REPAIR","name":"Cellular repair","description":"Develop a healthy Repair cell."},
+    {"id":"ACH_MUSCLE","name":"Muscle power","description":"Develop a healthy Muscle cell."},
+    {"id":"ACH_COMPLETE_RESEARCH","name":"Fully adapted","description":"Complete all eighteen research upgrades in one subject."},
+    {"id":"ACH_THIRTY_TWO_CELLS","name":"Thirty-two and thriving","description":"Reach thirty-two healthy cells across your subject's colonies."},
+    {"id":"ACH_LONG_LIVED","name":"A lasting lineage","description":"Keep a subject alive for thirty biological minutes."}
+  ]
+}

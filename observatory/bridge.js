@@ -2,7 +2,7 @@
 const nativeFetch = window.fetch.bind(window);
 window.fetch = async (input, init) => {
   let response = await nativeFetch(input, init);
-  if (typeof input !== 'string' || !/^\/observatory\/(gsc|noema|photoncytosis)\/api\/refresh(?:\?|$)/.test(input) || init?.method !== 'POST') return response;
+  if (typeof input !== 'string' || !/^\/observatory\/(gsc|noema|photoncytosis|muchi|veil-of-shadows)\/api\/refresh(?:\?|$)/.test(input) || init?.method !== 'POST') return response;
   for (let attempt = 0; response.status === 202 && attempt < 20; attempt++) {
     const job = await response.json();
     if (!job.jobId) throw new Error('Steam download could not continue. Reload and try again.');

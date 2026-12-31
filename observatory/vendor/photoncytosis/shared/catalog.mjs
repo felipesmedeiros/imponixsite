@@ -1,13 +1,16 @@
+import achievementManifest from '../external/achievements.json' with { type: 'json' };
 import manifest from '../external/catalog.json' with { type: 'json' };
+import achievementCatalog from '../external/achievements.json' with { type: 'json' };
 
 export const MANIFEST = manifest;
-export const APPS = [
+const editions = [
   { id: manifest.apps.demo, edition: 'demo', label: 'Demo' },
   { id: manifest.apps.full, edition: 'full', label: 'Full game' },
 ];
+export const APPS = editions.filter(app => app.edition === 'full');
 export function appFor(raw) {
   const id = Number(raw);
-  const app = APPS.find(a => a.id === id);
+  const app = editions.find(a => a.id === id);
   if (!app) throw new Error('Choose the Photoncytosis Demo or Full game App ID.');
   return app;
 }
@@ -21,10 +24,5 @@ export function statsFor(appId, catalogVersion = manifest.version) {
 }
 export const STATS_URL = 'https://api.steampowered.com/ISteamUserStats/GetGlobalStatsForGame/v1/';
 export const ACHIEVEMENTS_URL = 'https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/';
-export const ACHIEVEMENTS = [
-  { key: 'ACH_FEEDING_GROUND', label: 'New feeding ground' },
-  { key: 'ACH_GROWING_COLONY', label: 'Growing colony' },
-  { key: 'ACH_FIRST_CURE', label: 'First cure' },
-  { key: 'ACH_SURVIVOR', label: 'Survivor' },
-];
+export const ACHIEVEMENTS = achievementCatalog.achievements.map(a => ({ key: a.id, label: a.name }));
 export function achievementsFor(appId) { return appFor(appId).edition === 'full' ? ACHIEVEMENTS : []; }

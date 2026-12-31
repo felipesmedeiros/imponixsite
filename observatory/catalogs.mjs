@@ -2,38 +2,74 @@ import * as gsc from './vendor/gsc/shared/catalog.mjs';
 import { validSnapshot as validGscSnapshot, normalizeLegacySnapshot } from './vendor/gsc/server/store.mjs';
 import { sameProductsSold, validateReport as validateGscReport, snapshotCsv as gscCsv } from './vendor/gsc/shared/analysis.mjs';
 import { downloadSnapshot as downloadGsc } from './vendor/gsc/server/steam.mjs';
-import * as noema from './vendor/noema/shared/stats.mjs';
-import { downloadStats } from './vendor/noema/server/steam.mjs';
+import * as noemaDemo from './vendor/noema/shared/stats.mjs';
 import * as photon from './vendor/photoncytosis/shared/catalog.mjs';
 import { validSnapshot as validPhotonSnapshot } from './vendor/photoncytosis/server/store.mjs';
 import { validateReport as validatePhotonReport, snapshotCsv as photonCsv } from './vendor/photoncytosis/shared/analysis.mjs';
 import { downloadSnapshot as downloadPhoton } from './vendor/photoncytosis/server/steam.mjs';
+import * as muchi from './vendor/muchi/shared/catalog.mjs';
+import { validateReport as validateMuchiReport, snapshotCsv as muchiCsv } from './vendor/muchi/shared/analysis.mjs';
+import { validSnapshot as validMuchiSnapshot } from './vendor/muchi/server/store.mjs';
+import { downloadSnapshot as downloadMuchi } from './vendor/muchi/server/steam.mjs';
+import { noema, veilOfShadows } from './gameplay/catalogs.mjs';
+import { steamGameplayCatalog } from './gameplay/steam.mjs';
+
+function photonCatalog(appId) {
+  const app = photon.appFor(appId);
+  const stream = 'photoncytosis-' + app.edition;
+  return {
+    slug: 'photoncytosis', appId, stream, filename: stream, initialize: app.edition === 'full',
+    stats: photon.statsFor(appId), achievements: photon.achievementsFor(appId), normalize: snapshot => snapshot,
+    validSnapshot: snapshot => validPhotonSnapshot(snapshot, appId),
+    validateReport: raw => validatePhotonReport(raw, appId),
+    download: fetchImpl => downloadPhoton(appId, fetchImpl), csv: photonCsv,
+  };
+}
+
+const muchiAppId = muchi.MANIFEST.appId;
+const active = [
+  { slug: 'gsc', appId: gsc.APP_ID, stream: 'gsc', filename: 'gsc', stats: gsc.STATS, achievements: gsc.ACHIEVEMENTS,
+    normalize: normalizeLegacySnapshot, validSnapshot: validGscSnapshot, validateReport: validateGscReport,
+    download: downloadGsc, csv: gscCsv, unchanged: sameProductsSold },
+  photonCatalog(photon.MANIFEST.apps.full),
+  steamGameplayCatalog(noema),
+  { slug: 'muchi', name: 'Muchi', appId: muchiAppId, stream: 'muchi', filename: 'muchi', initialize: true,
+    stats: muchi.statsFor(muchiAppId), achievements: muchi.achievementsFor(muchiAppId),
+    normalize: snapshot => snapshot, validSnapshot: snapshot => validMuchiSnapshot(snapshot, muchiAppId),
+    validateReport: raw => validateMuchiReport(raw, muchiAppId),
+    download: fetchImpl => downloadMuchi(muchiAppId, fetchImpl), csv: muchiCsv },
+  steamGameplayCatalog(veilOfShadows),
+];
 
 export function catalogFor(slug, requestedAppId) {
-  if (slug === 'gsc') return { slug, appId: gsc.APP_ID, stream: 'gsc', filename: 'gsc', stats: gsc.STATS, achievements: gsc.ACHIEVEMENTS,
-    normalize: normalizeLegacySnapshot, validSnapshot: validGscSnapshot, validateReport: validateGscReport,
-    download: downloadGsc, csv: gscCsv, unchanged: sameProductsSold };
-  if (slug === 'noema') return { slug, appId: noema.APP_ID, stream: 'noema', filename: 'noema-demo', stats: noema.STATS, achievements: [],
-    normalize(snapshot) {
-      const totals = { ...snapshot.totals };
-      for (const key of noema.LEGACY_OPTIONAL_KEYS) if (totals[key] === undefined) totals[key] = null;
-      return { ...snapshot, totals, missing: noema.STATS.filter(({key}) => totals[key] === null).map(({key}) => key) };
-    },
-    validSnapshot: s => s?.appId === noema.APP_ID && typeof s.id === 'string' && Number.isFinite(Date.parse(s.fetchedAt)) && Array.isArray(s.missing) && s.totals && noema.STATS.every(({key}) => s.totals[key] === null || (Number.isSafeInteger(s.totals[key]) && s.totals[key] >= 0)),
-    download: downloadStats };
-  if (slug === 'photoncytosis') {
-    const app = photon.appFor(requestedAppId || photon.MANIFEST.apps.demo);
-    return { slug, appId: app.id, stream: `photoncytosis-${app.edition}`, filename: `photoncytosis-${app.edition}`,
-      stats: photon.statsFor(app.id), achievements: photon.achievementsFor(app.id), normalize: s => s,
-      validSnapshot: s => validPhotonSnapshot(s, app.id), validateReport: raw => validatePhotonReport(raw, app.id),
-      download: fetchImpl => downloadPhoton(app.id, fetchImpl), csv: photonCsv };
+  const catalog = active.find(entry => entry.slug === slug);
+  if (!catalog || (requestedAppId != null && Number(requestedAppId) !== catalog.appId)) {
+    throw new Error('Choose a valid full-game Steam App ID.');
   }
-  throw new Error('Unknown Observatory.');
+  return catalog;
 }
-export const allCatalogs = () => [catalogFor('gsc'), catalogFor('noema'), catalogFor('photoncytosis', 5372510), catalogFor('photoncytosis', 5372120)];
+
+export const allCatalogs = () => [...active];
+
+// Used only by the local history tools to verify existing archived captures.
+export function archivedCatalogs() {
+  return [
+    { slug: 'noema', appId: noemaDemo.APP_ID, stream: 'noema', stats: noemaDemo.STATS, legacyHistory: true,
+      normalize(snapshot) {
+        const totals = { ...snapshot.totals };
+        for (const key of noemaDemo.LEGACY_OPTIONAL_KEYS) if (totals[key] === undefined) totals[key] = null;
+        return { ...snapshot, totals, missing: noemaDemo.STATS.filter(({ key }) => totals[key] === null).map(({ key }) => key) };
+      },
+      validSnapshot: snapshot => snapshot?.appId === noemaDemo.APP_ID && typeof snapshot.id === 'string'
+        && Number.isFinite(Date.parse(snapshot.fetchedAt)) && Array.isArray(snapshot.missing) && snapshot.totals
+        && noemaDemo.STATS.every(({ key }) => snapshot.totals[key] === null || (Number.isSafeInteger(snapshot.totals[key]) && snapshot.totals[key] >= 0)) },
+    photonCatalog(photon.MANIFEST.apps.demo),
+  ];
+}
+
 export function validateHistory(raw, catalog) {
   if (raw?.version !== 1 || !Array.isArray(raw.snapshots)
-    || (catalog.slug !== 'noema' && (raw.appId !== catalog.appId || !Array.isArray(raw.reports)))) throw new Error('Invalid history; saved data was preserved.');
+    || (!catalog.legacyHistory && (raw.appId !== catalog.appId || !Array.isArray(raw.reports)))) throw new Error('Invalid history; saved data was preserved.');
   const history = { ...raw, snapshots: raw.snapshots.map(catalog.normalize) };
   const ids = new Set();
   for (const snapshot of history.snapshots) {

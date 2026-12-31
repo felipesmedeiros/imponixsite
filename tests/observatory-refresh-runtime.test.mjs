@@ -40,13 +40,13 @@ test('production Worker downloads all editions in bounded batches, saves history
     const originals = new Map();
     for (const c of catalogs) {
       const snapshots = [1, 2].map(day => ({
-        id: `${c.stream}-existing-${day}`, appId: c.appId, catalogVersion: 2,
+        id: `${c.stream}-existing-${day}`, appId: c.appId, catalogVersion: c.slug === 'photoncytosis' ? 2 : 1,
         fetchedAt: `2026-01-0${day}T00:00:00.000Z`,
         totals: Object.fromEntries(c.stats.map(s => [s.key, null])),
         achievements: Object.fromEntries(c.achievements.map(a => [a.key, null])),
         unavailable: {}, missing: c.stats.map(s => s.key), warnings: [],
       }));
-      const original = JSON.stringify({ version: 1, appId: c.appId, snapshots, ...(c.slug === 'noema' ? {} : { reports: [] }) });
+      const original = JSON.stringify({ version: 1, appId: c.appId, snapshots, reports: [] });
       originals.set(c.stream, original);
       await db.prepare('INSERT INTO observatory_history (stream,app_id,body) VALUES (?,?,?)').bind(c.stream, c.appId, original).run();
     }
@@ -80,7 +80,7 @@ test('production Worker downloads all editions in bounded batches, saves history
       assert.deepEqual(body.snapshots.slice(0, 2), JSON.parse(originals.get(catalog.stream)).snapshots, 'Every previous snapshot is retained.');
       assert.equal(body.snapshots.at(-1).appId, catalog.appId);
       assert.ok(Object.values(body.snapshots.at(-1).totals).some(value => value === 2000000));
-      assert.equal(calls - before, catalog.slug === 'noema' ? 1 : catalog.stats.length + (catalog.achievements.length ? 1 : 0));
+      assert.equal(calls - before, catalog.stats.length + (catalog.achievements.length ? 1 : 0));
       assert.ok(iterations >= 1);
       const row = await db.prepare('SELECT * FROM observatory_history WHERE stream=?').bind(catalog.stream).first();
       assert.equal(row.revision, 1); assert.equal(row.job, null); assert.equal(row.lease, null);

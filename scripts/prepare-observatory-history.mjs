@@ -2,7 +2,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { allCatalogs, validateHistory } from '../observatory/catalogs.mjs';
+import { archivedCatalogs, catalogFor, validateHistory } from '../observatory/catalogs.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const sources = JSON.parse(await readFile(resolve(root, 'observatory/sources.json')));
 const dir = resolve(root, '.observatory-data', new Date().toISOString().replaceAll(':', '-'));
@@ -10,7 +10,8 @@ await mkdir(dir, { recursive: true });
 const quote = s => "'" + String(s).replaceAll("'", "''") + "'";
 const sql = [await readFile(resolve(root, 'observatory/schema.sql'), 'utf8')];
 const manifest = { createdAt: new Date().toISOString(), streams: [], archives: [] };
-for (const catalog of allCatalogs()) {
+// This tool recreates the original import package. New dashboards start in D1.
+for (const catalog of [catalogFor('gsc'), ...archivedCatalogs(), catalogFor('photoncytosis')]) {
   const appRoot = resolve(process.env[`OBSERVATORY_${catalog.slug.toUpperCase()}_ROOT`] || sources[catalog.slug].root);
   const subdir = catalog.slug === 'photoncytosis' ? catalog.stream.endsWith('-demo') ? 'demo/' : 'full/' : '';
   const filename = catalog.slug === 'noema' ? 'snapshots.json' : 'history.json';

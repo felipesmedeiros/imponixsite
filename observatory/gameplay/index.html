@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>__GAME__ · Observatory</title>
+  <link rel="stylesheet" href="/observatory/gameplay/dashboard.css">
+  <script src="/observatory/bridge.js"></script>
+  <script type="module" src="/observatory/gameplay/dashboard.mjs"></script>
+</head>
+<body>
+  <main class="gameplay">
+    <header class="gameplay-hero">
+      <div>
+        <h1>__GAME__</h1>
+        <p id="game-source"></p>
+        <p id="game-description"></p>
+      </div>
+      <button type="button" id="refresh" disabled>Download Steam data</button>
+    </header>
+
+    <section aria-labelledby="compare-heading">
+      <h2 id="compare-heading">Compare snapshots</h2>
+      <div class="gameplay-controls">
+        <label>From <select id="baseline" disabled></select></label>
+        <label>To <select id="snapshot" disabled></select></label>
+        <div class="gameplay-exports">
+          <a id="archive">JSON archive</a>
+          <a id="csv" hidden>Snapshot CSV</a>
+        </div>
+      </div>
+      <p id="status" role="status"></p>
+      <p id="error" role="alert" hidden></p>
+    </section>
+
+    <section aria-labelledby="stats-heading">
+      <h2 id="stats-heading">Gameplay totals</h2>
+      <p>Changes compare saved Steam totals. A dash marks an unavailable value.</p>
+      <div class="gameplay-table-wrap">
+        <table><thead><tr><th scope="col">Measurement</th><th scope="col">Unit</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Change</th></tr></thead><tbody id="totals"></tbody></table>
+      </div>
+    </section>
+
+    <section aria-labelledby="achievements-heading">
+      <h2 id="achievements-heading">Steam achievements</h2>
+      <p>Steam reports unlock rates. Changes are shown in percentage points.</p>
+      <div class="gameplay-table-wrap">
+        <table><thead><tr><th scope="col">Achievement</th><th scope="col">Unit</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Change</th></tr></thead><tbody id="achievements"></tbody></table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

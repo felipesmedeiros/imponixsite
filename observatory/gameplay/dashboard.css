@@ -1,0 +1,29 @@
+:root {
+  color-scheme: dark;
+  font: 15px/1.55 system-ui, sans-serif;
+  color: #edf1f6;
+  background: #141822;
+}
+
+body { margin: 0; }
+.gameplay { box-sizing: border-box; max-width: 1120px; margin: auto; padding: 32px clamp(16px, 4vw, 42px) 64px; }
+.gameplay-hero { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 28px; margin-bottom: 28px; }
+.gameplay h1 { font-size: clamp(28px, 5vw, 50px); line-height: 1.15; margin: 0 0 10px; }
+.gameplay h2 { font-size: 1.25rem; margin: 0 0 12px; }
+.gameplay p { color: #becadb; margin: 8px 0; }
+.gameplay section { background: #1d2330; border: 1px solid #394456; border-radius: 6px; padding: 20px; margin: 0 0 18px; }
+.gameplay button, .gameplay select { border: 1px solid #56637b; border-radius: 4px; padding: 9px 12px; font: inherit; color: inherit; background: #252e40; }
+.gameplay button { cursor: pointer; border-color: #92caba; }
+.gameplay button:disabled, .gameplay select:disabled { opacity: .6; cursor: default; }
+.gameplay a { color: #a9dccd; }
+.gameplay :focus-visible { outline: 2px solid #a9dccd; outline-offset: 3px; }
+.gameplay-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 18px; }
+.gameplay-controls label { display: grid; gap: 3px; }
+.gameplay-exports { display: flex; flex-wrap: wrap; gap: 10px; padding-bottom: 9px; }
+.gameplay-table-wrap { overflow-x: auto; }
+.gameplay table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.gameplay th, .gameplay td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #394456; }
+.gameplay thead th { color: #b8c5d9; font-weight: 600; }
+.gameplay tbody th { font-weight: 500; }
+.gameplay th:nth-child(n + 3), .gameplay td:nth-child(n + 3) { text-align: right; white-space: nowrap; }
+.gameplay #error { color: #ffb0b5; }

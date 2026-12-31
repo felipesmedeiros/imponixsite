@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { allCatalogs, catalogFor, validateHistory } from '../observatory/catalogs.mjs';
+import { allCatalogs, archivedCatalogs, catalogFor, validateHistory } from '../observatory/catalogs.mjs';
 import { HistoryStore, downloadChunk } from '../observatory/store.mjs';
 import { verifyAccess } from '../observatory/auth.mjs';
 import { handleObservatory } from '../observatory/handler.mjs';
@@ -21,7 +21,9 @@ function database() {
   } };
 }
 function snapshot(catalog) {
-  return { id: crypto.randomUUID(), appId: catalog.appId, catalogVersion: 2, fetchedAt: '2026-01-01T00:00:00.000Z', totals: Object.fromEntries(catalog.stats.map(s => [s.key, null])), achievements: Object.fromEntries(catalog.achievements.map(s => [s.key, null])), unavailable: {}, missing: catalog.stats.map(s => s.key), warnings: [] };
+  return { id: crypto.randomUUID(), appId: catalog.appId, catalogVersion: catalog.slug === 'photoncytosis' ? 2 : 1,
+    fetchedAt: '2026-01-01T00:00:00.000Z', totals: Object.fromEntries(catalog.stats.map(s => [s.key, null])),
+    achievements: Object.fromEntries(catalog.achievements.map(s => [s.key, null])), unavailable: {}, missing: catalog.stats.map(s => s.key), warnings: [] };
 }
 function seed(db, catalog, snapshots = [snapshot(catalog)]) {
   const history = { version: 1, appId: catalog.appId, snapshots, reports: [] };
@@ -74,8 +76,42 @@ test('all game histories remain separate, legacy values stay unknown, wrong edit
     assert.throws(() => validateHistory({ ...history, snapshots: [{ ...s, appId: 1 }] }, c));
     assert.throws(() => validateHistory({ ...history, snapshots: [s, s] }, c));
   }
-  const noema = catalogFor('noema'), s = snapshot(noema); delete s.totals.stat_demo_pacing_v1_started;
-  assert.equal(validateHistory({ version: 1, snapshots: [s] }, noema).snapshots[0].totals.stat_demo_pacing_v1_started, null);
+  const noema = archivedCatalogs().find(catalog => catalog.slug === 'noema');
+  const legacy = { appId: noema.appId, id: 'archived', fetchedAt: '2026-01-01T00:00:00.000Z',
+    totals: Object.fromEntries(noema.stats.map(({ key }) => [key, null])), missing: [] };
+  delete legacy.totals.stat_demo_pacing_v1_started;
+  assert.equal(validateHistory({ version: 1, snapshots: [legacy] }, noema).snapshots[0].totals.stat_demo_pacing_v1_started, null);
+});
+
+test('active catalogs use the released apps and accept earlier Photoncytosis full-game achievements', () => {
+  assert.deepEqual(allCatalogs().map(catalog => [catalog.appId, catalog.achievements.length]), [
+    [3463400, 31], [5372120, 16], [5253880, 12], [5473030, 20], [2613120, 47],
+  ]);
+  assert.deepEqual(allCatalogs().slice(1).map(catalog => catalog.stats.length), [36, 7, 113, 21]);
+  const full = catalogFor('photoncytosis');
+  const old = snapshot(full);
+  for (const achievement of full.achievements.slice(4)) delete old.achievements[achievement.key];
+  assert.equal(validateHistory({ version: 1, appId: full.appId, snapshots: [old], reports: [] }, full).snapshots[0].achievements.ACH_COMPLETE_LIBRARY, undefined);
+});
+
+test('retired App IDs cannot read or refresh active histories', async () => {
+  const db = database();
+  const archives = archivedCatalogs();
+  for (const { stream, appId } of archives) {
+    db.sqlite.prepare('INSERT INTO observatory_history (stream,app_id,body) VALUES (?,?,?)').run(stream, appId, 'archived bytes');
+  }
+  for (const { slug, appId, stream } of archives) {
+    const path = '/observatory/' + slug + '/api/';
+    for (const action of ['history', 'archive.json', 'refresh']) {
+      const options = action === 'refresh' ? { method: 'POST', headers: { Origin: 'https://imponix.com' } } : undefined;
+      assert.equal((await handleObservatory(req(path + action + '?appId=' + appId, options), { OBSERVATORY_DB: db }, authorized)).status, 400);
+    }
+    assert.equal(db.sqlite.prepare('SELECT body FROM observatory_history WHERE stream=?').get(stream).body, 'archived bytes');
+    const current = await handleObservatory(req(path + 'history'), { OBSERVATORY_DB: db }, authorized);
+    assert.equal((await current.json()).appId, catalogFor(slug).appId);
+  }
+  assert.equal(db.sqlite.prepare('SELECT count(*) AS n FROM observatory_history').get().n, archives.length);
+  db.sqlite.close();
 });
 
 test('database locking prevents lost writes and preserves exact previous history', async () => {
@@ -145,7 +181,7 @@ test('cloud download batches reuse upstream downloader and keep calls below free
 
 test('authenticated hub, dashboards and APIs work while cross-origin writes fail', async () => {
   const db = database(); for (const c of allCatalogs()) seed(db,c);
-  for (const path of ['/observatory/', '/observatory/gsc/', '/observatory/noema/', '/observatory/photoncytosis/', '/observatory/bridge.js']) {
+  for (const path of ['/observatory/', ...allCatalogs().map(c => '/observatory/' + c.slug + '/'), '/observatory/bridge.js']) {
     const response = await handleObservatory(req(path), { OBSERVATORY_DB: db }, authorized);
     assert.equal(response.status, 200, path); assert.match(await response.text(), /Observator|observator|nativeFetch/);
   }
@@ -179,7 +215,7 @@ test('the private menu links to both views and marks the current section on ever
   for (const [path, current] of [
     ['/observatory/', 'href="/observatory/" aria-current="page"'],
     ['/observatory/sales/', 'href="/observatory/sales/" aria-current="page"'],
-    ...['gsc', 'noema', 'photoncytosis'].map(slug => ['/observatory/' + slug + '/', 'href="/observatory/" aria-current="location"']),
+    ...allCatalogs().map(c => ['/observatory/' + c.slug + '/', 'href="/observatory/" aria-current="location"']),
   ]) {
     const response = await handleObservatory(req(path), {}, authorized);
     assert.equal(response.status, 200, path);
