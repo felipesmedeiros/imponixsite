@@ -43,6 +43,11 @@ export function salesMonthEnd(month) {
   return new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
 }
 
+export function currentSalesMonth(today = new Date()) {
+  const month = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0');
+  return { from: month + '-01', to: salesMonthEnd(month) };
+}
+
 export function includesMonth(month, from, to) {
   return from <= month + '-01' && to >= salesMonthEnd(month);
 }

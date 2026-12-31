@@ -4,7 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { microsoftInsightsReports, microsoftXboxAcquisitionReports, parseReport, reportWithMapping } from '../observatory/sales/report.mjs';
-import { firstSalesDay, groupByGame, isSalesDay, isSelectableSalesDay, mergeSalesReports, refundShare, salesInRange, salesTrendPeriods, salesWithEarnings, summarizeReportedMetrics, sumMetrics, validateReport } from '../observatory/sales/model.mjs';
+import { currentSalesMonth, firstSalesDay, groupByGame, isSalesDay, isSelectableSalesDay, mergeSalesReports, refundShare, salesInRange, salesTrendPeriods, salesWithEarnings, summarizeReportedMetrics, sumMetrics, validateReport } from '../observatory/sales/model.mjs';
 
 const steam = [
   'report_month,product_id,product_name,paid_units,gross_sales_usd,refunds_usd,publisher_earnings_usd',
@@ -176,6 +176,12 @@ test('refund percentage compares entries with both figures and keeps confirmed z
   assert.equal(refundShare([rows[2], rows[3]]), null);
 });
 
+test('sales default to the entire local calendar month, including leap years and year boundaries', () => {
+  assert.deepEqual(currentSalesMonth(new Date(2026, 11, 31, 23, 59)), { from: '2026-12-01', to: '2026-12-31' });
+  assert.deepEqual(currentSalesMonth(new Date(2027, 0, 1)), { from: '2027-01-01', to: '2027-01-31' });
+  assert.deepEqual(currentSalesMonth(new Date(2028, 1, 4)), { from: '2028-02-01', to: '2028-02-29' });
+});
+
 test('custom dates include both endpoints and never count a daily row again inside a complete statement month', () => {
   const monthly = [{ store: 'steam', month: '2026-10' }, { store: 'steam', month: '2026-11' }];
   const daily = [
@@ -272,6 +278,9 @@ test('built Worker serves private sales, isolates D1 data and safely handles rep
     assert.match(html, /Game sales/);
     assert.match(html, /Imponix earnings/);
     assert.match(html, /id="release-calendar"/);
+    assert.doesNotMatch(html, /id="period"/);
+    assert.match(html, /id="date-from"/);
+    assert.match(html, /id="date-to"/);
     assert.match(html, /id="trend-group"/);
     assert.match(html, /id="prepaid-split"/);
     assert.match(html, /id="code-note"/);
