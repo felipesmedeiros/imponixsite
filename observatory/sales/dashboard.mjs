@@ -1,4 +1,4 @@
-import { countMetric, firstSalesDay, firstSalesMonth, games, includesMonth, isSelectableSalesDay, mergeSalesReports, moneyScale, nameKey, refundShare, salesInRange, salesMonthEnd, salesTrendPeriods, salesWithEarnings, stores, summarizeReportedMetrics, sumPrepaidSplit } from './model.mjs';
+import { countMetric, firstSalesDay, firstSalesMonth, games, includesMonth, isSelectableSalesDay, mergeSalesReports, moneyScale, nameKey, refundShare, salesInRange, salesMonthEnd, salesTrendPeriods, salesWithEarnings, stores, summarizeReportedMetrics, sumPrepaidSplit, wishlistSum } from './model.mjs';
 import { parseReport } from './report.mjs';
 import { initReleaseCalendar } from './calendar.mjs';
 
@@ -340,6 +340,72 @@ function renderPayouts(payouts) {
   }));
 }
 
+function wishlistCell(metric, balance) {
+  const cell = el('td', '—', balance ? undefined : 'wish-start');
+  if (metric?.count == null) {
+    if (metric?.pending) {
+      cell.classList.add('wish-pending');
+      cell.textContent = metric.totalDays ? `Syncing ${Math.floor(100 * metric.checked / metric.totalDays)}%` : 'Syncing…';
+      if (metric.totalDays) cell.title = `${metric.checked} of ${metric.totalDays} days checked`;
+    }
+    return cell;
+  }
+  cell.textContent = (balance ? '≈' : '') + copies.format(metric.count);
+  if (metric.partial) {
+    const marker = el('sup', '*', 'partial-amount');
+    marker.title = metric.days != null ? `Figures available for ${metric.days} of 30 days` : 'Some dates or games are missing';
+    marker.setAttribute('aria-label', marker.title);
+    cell.append(marker);
+  }
+  return cell;
+}
+
+function renderWishlistTable(rows, storefronts) {
+  const columns = storefronts.map(store => ({ label: stores[store], keys: [store] }));
+  if (storefronts.length > 1) columns.push({ label: 'Combined', keys: storefronts });
+  const groups = el('tr'), measures = el('tr'), gameHeading = el('th', 'Game');
+  gameHeading.rowSpan = 2;
+  gameHeading.scope = 'col';
+  groups.append(gameHeading);
+  for (const { label } of columns) {
+    const heading = el('th', label);
+    heading.scope = 'colgroup';
+    heading.colSpan = 2;
+    groups.append(heading);
+    const adds = el('th', 'Added (30d)', 'wish-start'), balance = el('th', 'Balance');
+    adds.scope = balance.scope = 'col';
+    measures.append(adds, balance);
+  }
+  $('wishlist-head').replaceChildren(groups, measures);
+  const breakdown = $('wishlist-breakdown'), footer = $('wishlist-total');
+  footer.replaceChildren();
+  if (!rows.length) return emptyTable(breakdown, columns.length * 2 + 1, 'Wishlist data is unavailable for this selection.');
+
+  function makeRow(title, games) {
+    const row = el('tr'), name = el('th', title);
+    name.scope = 'row';
+    row.append(name);
+    for (const { keys } of columns) {
+      const entries = games.flatMap(game => keys.filter(store => game[store]?.length).map(store => {
+        const data = wishlists.stores[store];
+        const balance = data.balances?.[game.name];
+        return { added: data.games[game.name], balance: { ...balance,
+          pending: balance?.count == null && pending(data.balanceState) } };
+      }));
+      for (const measure of ['added', 'balance']) {
+        const values = entries.map(entry => entry[measure]);
+        const value = values.length === 1 ? values[0] : wishlistSum(values);
+        const cell = wishlistCell(value, measure === 'balance');
+        if (keys.length > 1 && measure === 'balance' && value?.count != null) cell.classList.add('wish-combined');
+        row.append(cell);
+      }
+    }
+    return row;
+  }
+  breakdown.replaceChildren(...rows.map(game => makeRow(game.name, [game])));
+  if (rows.length > 1) footer.append(makeRow('Total', rows));
+}
+
 function renderWishlists() {
   if (!wishlists) return;
   const selectedStore = $('store').value;
@@ -347,36 +413,28 @@ function renderWishlists() {
   const storefronts = selectedStore ? [selectedStore] : storeKeys;
   const start = dayFormat.format(new Date(wishlists.from));
   const end = dayFormat.format(new Date(wishlists.through));
-  $('wishlists-period').textContent = `Last 30 complete days (${start} to ${end}, UTC). * indicates incomplete coverage.`;
-  for (const store of storeKeys) $('wishlists-' + store).hidden = !storefronts.includes(store);
+  $('wishlists-period').textContent = `Additions from ${start} to ${end} (UTC) and estimated outstanding wishlists through ${end}. * indicates incomplete coverage.`;
   const rows = games.filter(game => (!selectedGame || nameKey(game.name) === selectedGame)
     && storefronts.some(store => game[store]?.length));
-  const breakdown = $('wishlist-breakdown');
-  if (!rows.length) emptyTable(breakdown, storefronts.length + 1, 'Wishlist data is unavailable for this selection.');
-  else breakdown.replaceChildren(...rows.map(game => {
-    const row = el('tr');
-    const name = el('th', game.name);
-    name.scope = 'row';
-    row.append(name);
-    for (const store of storefronts) {
-      const { count, partial } = wishlists.stores[store].games[game.name];
-      const cell = el('td', count == null ? '—' : copies.format(count));
-      if (partial) {
-        const marker = el('sup', '*', 'partial-amount');
-        marker.title = 'Wishlist data is missing for some dates';
-        marker.setAttribute('aria-label', 'Incomplete wishlist coverage');
-        cell.append(marker);
-      }
-      row.append(cell);
-    }
-    return row;
-  }));
+  renderWishlistTable(rows, storefronts);
+  const notes = [];
+  if (storefronts.includes('steam')) notes.push('Steam balance uses reported additions since tracking began, minus deletions, purchases and gifts.');
+  if (storefronts.includes('microsoft')) {
+    const range = wishlists.stores.microsoft.balanceRange?.replace('LAST_', '').replaceAll('_', ' ').toLowerCase();
+    notes.push(`Microsoft counts distinct owners without a matched purchase${range ? ' in the last ' + range : ''}. Removals may be missing.`);
+  }
+  if (storefronts.length > 1) notes.push('Combined totals count each store separately.');
+  $('wishlist-basis').textContent = notes.join(' ');
   $('wishlist-sources').replaceChildren(...storefronts.map(store => {
     const source = el('section', undefined, 'source');
-    const { state, lastSuccess } = wishlists.stores[store];
+    const { state, lastSuccess, balanceState, balanceThrough } = wishlists.stores[store];
     const message = wishlistMessages[state] ?? 'Wishlist sync is unavailable.';
     source.append(el('h3', stores[store]), el('p', lastSuccess
       ? `${message} Last synced ${syncDateFormat.format(new Date(lastSuccess))}.` : message));
+    if (store === 'microsoft' && balanceState !== 'ready') {
+      source.append(el('p', pending(balanceState) ? 'Refreshing balances…' : 'Microsoft wishlist balances are unavailable.'));
+    }
+    if (balanceThrough && balanceThrough < wishlists.through) source.append(el('p', 'Balances last updated through ' + balanceThrough + '.'));
     return source;
   }));
 }
@@ -535,7 +593,7 @@ async function loadSync() {
     if (wishlistResult) {
       wishlists = wishlistResult;
       renderWishlists();
-      if (Object.values(wishlists.stores).some(({ state }) => pending(state))) delay = 30_000;
+      if (Object.values(wishlists.stores).some(({ state, balanceState }) => pending(state) || pending(balanceState))) delay = 30_000;
     } else if (!wishlists) {
       emptyTable($('wishlist-breakdown'), 3, 'Wishlist figures could not be loaded.');
     }

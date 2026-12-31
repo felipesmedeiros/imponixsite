@@ -134,14 +134,16 @@
 
     <section class="panel" aria-labelledby="wishlists-title">
       <div class="panel-heading">
-        <div><h2 id="wishlists-title">Wishlist additions</h2><p id="wishlists-period">Last 30 complete days</p></div>
+        <div><h2 id="wishlists-title">Wishlists</h2><p id="wishlists-period">Additions in the last 30 complete days and estimated outstanding balances.</p></div>
       </div>
       <div class="table-scroll">
-        <table class="wishlists-table" aria-label="Wishlist additions by game">
-          <thead><tr><th scope="col">Game</th><th id="wishlists-steam" scope="col">Steam</th><th id="wishlists-microsoft" scope="col">Xbox / Microsoft Store</th></tr></thead>
-          <tbody id="wishlist-breakdown"><tr><td class="empty" colspan="3">Loading wishlists…</td></tr></tbody>
+        <table class="wishlists-table" aria-label="Wishlist additions and balances by game">
+          <thead id="wishlist-head"></thead>
+          <tbody id="wishlist-breakdown"><tr><td class="empty">Loading wishlists…</td></tr></tbody>
+          <tfoot id="wishlist-total"></tfoot>
         </table>
       </div>
+      <p class="code-note" id="wishlist-basis"></p>
       <div class="source-grid" id="wishlist-sources" aria-label="Wishlist sync status" role="status"></div>
     </section>
 

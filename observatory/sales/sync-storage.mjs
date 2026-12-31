@@ -24,7 +24,7 @@ export async function syncRows(db) {
 export async function wishlistSyncRows(db) {
   try {
     const { results } = await db.prepare(`SELECT store, state, last_success, payload FROM sales_sync_state
-      WHERE store IN ('steam-wishlist', 'microsoft-wishlist')`).all();
+      WHERE store IN ('steam-wishlist', 'microsoft-wishlist', 'microsoft-wishlist-balance')`).all();
     return results;
   } catch (error) {
     if (/no such table: (?:main\.)?sales_sync_state\b/i.test(error.message)) return [];
@@ -48,8 +48,10 @@ export async function acquire(db, store, now, force = false) {
   await db.prepare(createTable).run();
   await db.prepare('INSERT OR IGNORE INTO sales_sync_state (store) VALUES (?)').bind(store).run();
   const lease = crypto.randomUUID();
+  // Start the initial balance backfill without waiting for tomorrow's additions run.
   const row = await db.prepare(`UPDATE sales_sync_state SET lease=?, lease_until=?
-    WHERE store=? AND lease_until<=? AND (next_at<=? OR ?=1) RETURNING *`)
+    WHERE store=? AND lease_until<=? AND (next_at<=? OR ?=1
+      OR (store='steam-wishlist' AND state='ready' AND json_type(payload, '$.history') IS NULL)) RETURNING *`)
     .bind(lease, now + 240_000, store, now, now, Number(force)).first();
   return row && { ...row, payload: JSON.parse(row.payload) };
 }

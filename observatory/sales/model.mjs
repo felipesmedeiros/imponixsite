@@ -91,6 +91,13 @@ export function sumPrepaidSplit(rows) {
   return { paid, free };
 }
 
+export function wishlistSum(entries) {
+  const known = entries.filter(item => item?.count != null);
+  const count = known.length ? known.reduce((sum, entry) => sum + entry.count, 0) : null;
+  return { count, partial: count != null && (known.length < entries.length || known.some(entry => entry.partial)),
+    pending: entries.some(entry => entry?.pending) };
+}
+
 function rowsForMetric(rows, key) {
   if (key === 'prepaid') return rows.filter(row => row.store !== 'steam');
   if (key === 'units' || key === 'gross') return rows;

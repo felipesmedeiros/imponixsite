@@ -56,6 +56,15 @@ function columnsFrom(input, { allowEmpty = false } = {}) {
   };
 }
 
+function wishlistDate(value) {
+  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:$|\s)/.exec(value);
+  const date = us
+    ? `${us[3]}-${us[1].padStart(2, '0')}-${us[2].padStart(2, '0')}`
+    : value.slice(0, 10);
+  if (!isSalesDay(date)) throw new Error('Invalid Microsoft Wishlist date.');
+  return date;
+}
+
 export function microsoftWishlistDays(text, productIds, from, through) {
   const { find, data } = columnsFrom(text, { allowEmpty: true });
   if (!['ProductId', 'HashedOwner', 'AddedDate'].every(field => find(field))) {
@@ -67,11 +76,8 @@ export function microsoftWishlistDays(text, productIds, from, through) {
   for (const { productid, hashedowner, addeddate } of data) {
     const id = productid.toUpperCase();
     if (!known.has(id)) continue;
-    const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:$|\s)/.exec(addeddate);
-    const date = us
-      ? `${us[3]}-${us[1].padStart(2, '0')}-${us[2].padStart(2, '0')}`
-      : addeddate.slice(0, 10);
-    if (!isSalesDay(date) || !hashedowner) throw new Error('Incomplete Microsoft Wishlist row.');
+    const date = wishlistDate(addeddate);
+    if (!hashedowner) throw new Error('Incomplete Microsoft Wishlist row.');
     const counts = days[id] ??= {};
     if (date < from || date > through) continue;
     // A license can appear under several markets, clients, SKUs or transactions.
@@ -81,6 +87,35 @@ export function microsoftWishlistDays(text, productIds, from, through) {
     counts[date] = (counts[date] ?? 0) + 1;
   }
   return days;
+}
+
+export function microsoftWishlistBalances(text, productIds, through) {
+  const { find, data } = columnsFrom(text, { allowEmpty: true });
+  if (!['ProductId', 'HashedOwner', 'AddedDate', 'PurchasedDate'].every(field => find(field))) {
+    throw new Error('Missing Microsoft Wishlist purchase information.');
+  }
+  const removed = find('RemovedDate', 'DeletedDate');
+  const owners = new Map();
+  for (const row of data) {
+    const id = row.productid.toUpperCase();
+    if (!productIds.includes(id)) continue;
+    const added = wishlistDate(row.addeddate);
+    if (added > through) continue;
+    if (!row.hashedowner) throw new Error('Missing Microsoft Wishlist owner.');
+    if (!owners.has(id)) owners.set(id, new Map());
+    const product = owners.get(id);
+    const activity = product.get(row.hashedowner) ?? { added, ended: '' };
+    if (added > activity.added) activity.added = added;
+    for (const raw of [row.purchaseddate, row[removed]]) {
+      if (!raw || /^(?:null|n\/a|0001-01-01.*)$/i.test(raw)) continue;
+      const date = wishlistDate(raw);
+      if (date <= through && date > activity.ended) activity.ended = date;
+    }
+    product.set(row.hashedowner, activity);
+  }
+  // Deduplicate across SKUs and markets in memory. Persist only product counts.
+  return Object.fromEntries([...owners].map(([id, product]) =>
+    [id, [...product.values()].filter(({ added, ended }) => added > ended).length]));
 }
 
 function number(value, label, integer = false, { extendedPrecision = false } = {}) {

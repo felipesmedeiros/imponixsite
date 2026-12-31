@@ -4,7 +4,7 @@ import { syncMicrosoftInsights } from './microsoft-insights.mjs';
 import { syncSteam } from './steam-sync.mjs';
 import { acquire, authorizeStore, finishSync, readDailyMonths, release, syncRows, wishlistSyncRows } from './sync-storage.mjs';
 import { fiveMinutes, oneDay, SalesSyncError } from './sync-provider.mjs';
-import { syncMicrosoftWishlists, syncSteamWishlists, wishlistTotals, wishlistWindow } from './wishlist-sync.mjs';
+import { syncMicrosoftWishlists, syncSteamWishlists, wishlistBalances, wishlistTotals, wishlistWindow } from './wishlist-sync.mjs';
 
 const syncPath = '/observatory/sales/api/sync';
 const connectPath = '/observatory/sales/api/connect-microsoft';
@@ -15,6 +15,7 @@ const syncProviders = {
   'microsoft-insights': syncMicrosoftInsights,
   'steam-wishlist': syncSteamWishlists,
   'microsoft-wishlist': syncMicrosoftWishlists,
+  'microsoft-wishlist-balance': syncMicrosoftWishlists,
 };
 export const salesSyncPaths = new Set([syncPath, connectPath, callbackPath, wishlistPath]);
 
@@ -25,7 +26,7 @@ function configs(env) {
 }
 
 function wishlistConfigs({ steam, microsoft }) {
-  return { 'steam-wishlist': steam, 'microsoft-wishlist': microsoft };
+  return { 'steam-wishlist': steam, 'microsoft-wishlist': microsoft, 'microsoft-wishlist-balance': microsoft };
 }
 
 export async function runSalesSync(env, { now = Date.now(), fetcher = fetch } = {}) {
@@ -67,10 +68,17 @@ async function wishlistStatus(db, settings, now) {
   const records = new Map((await wishlistSyncRows(db)).map(row => [row.store, row]));
   const stores = Object.fromEntries(['steam', 'microsoft'].map(store => {
     const row = records.get(store + '-wishlist');
+    const payload = row ? JSON.parse(row.payload) : {};
+    const balanceRow = store === 'steam' ? row : records.get('microsoft-wishlist-balance');
+    const history = store === 'steam' ? payload : balanceRow ? JSON.parse(balanceRow.payload) : {};
     return [store, {
       state: settings[store] ? row?.state ?? 'queued' : 'not-configured',
       lastSuccess: row?.last_success ?? null,
-      games: wishlistTotals(row ? JSON.parse(row.payload) : {}, store, now),
+      games: wishlistTotals(payload, store, now),
+      balances: wishlistBalances(history, store, now),
+      balanceState: settings[store] ? balanceRow?.state ?? 'queued' : 'not-configured',
+      balanceThrough: history.through,
+      balanceRange: history.range,
     }];
   }));
   return { ...wishlistWindow(now), stores };

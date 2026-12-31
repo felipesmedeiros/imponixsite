@@ -111,7 +111,16 @@ th:last-child, td:last-child { padding-right: 0; }
 thead th { color: var(--muted); font-weight: 600; }
 tbody th { font-weight: 600; }
 .details th:not(:first-child), .details td:not(:first-child) { text-align: right; }
-.wishlists-table th:not(:first-child), .wishlists-table td:not(:first-child) { text-align: right; }
+.wishlists-table td { text-align: right; min-width: 6rem; }
+.wishlists-table th[scope="colgroup"] { text-align: center; color: var(--text); }
+.wishlists-table th[scope="colgroup"], .wishlists-table .wish-start { border-left: 1px solid var(--line); }
+.wishlists-table thead tr + tr th { text-align: right; font-size: .8125rem; font-weight: 500; }
+.wishlists-table :is(th, td):not([scope="row"]) { padding-inline: 12px; white-space: nowrap; }
+.wishlists-table .wish-pending { color: var(--muted); font-size: .75rem; }
+.wishlists-table tfoot { background: var(--surface); font-weight: 650; }
+.wishlists-table tfoot th { padding-left: 10px; }
+.wishlists-table .wish-combined { color: var(--microsoft); font-weight: 650; }
+.panel #wishlist-basis { border-top: none; }
 td { font-variant-numeric: tabular-nums; }
 .game-link { border: 0; padding: 0; background: none; color: var(--steam); text-align: left; text-underline-offset: .2em; }
 .game-link:hover { text-decoration: underline; }

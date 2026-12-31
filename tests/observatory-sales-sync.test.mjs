@@ -4,11 +4,11 @@ import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { strToU8, zipSync } from 'fflate';
-import { mergeSalesReports } from '../observatory/sales/model.mjs';
-import { microsoftApiReports } from '../observatory/sales/report.mjs';
+import { mergeSalesReports, wishlistSum } from '../observatory/sales/model.mjs';
+import { microsoftApiReports, microsoftWishlistBalances } from '../observatory/sales/report.mjs';
 import { syncSteam } from '../observatory/sales/steam-sync.mjs';
 import { utcMonth } from '../observatory/sales/sync-provider.mjs';
-import { syncSteamWishlists, wishlistTotals } from '../observatory/sales/wishlist-sync.mjs';
+import { syncSteamWishlists, wishlistBalances, wishlistTotals } from '../observatory/sales/wishlist-sync.mjs';
 
 const financialKey = 'test-steam-key';
 const tenant = '00000000-0000-4000-8000-000000000001';
@@ -20,6 +20,8 @@ const hourlyQueryId = '00000000-0000-4000-8000-000000000006';
 const hourlyReportId = '00000000-0000-4000-8000-000000000007';
 const wishlistQueryId = '00000000-0000-4000-8000-000000000008';
 const wishlistReportId = '00000000-0000-4000-8000-000000000009';
+const balanceQueryId = '00000000-0000-4000-8000-000000000010';
+const balanceReportId = '00000000-0000-4000-8000-000000000011';
 const key = '9007199254740993123';
 const sale = { line_item_type: 'Package', package_sale_type: 'Steam', primary_appid: 3463400,
   gross_units_sold: 3, net_units_sold: 2, gross_sales_usd: '29.9700', gross_returns_usd: '-9.9900', net_sales_usd: '19.3200' };
@@ -99,7 +101,7 @@ test('the Microsoft earnings API limits reports to game products and preserves m
   assert.deepEqual(microsoftApiReports(header, ['2026-12']), {});
 });
 
-test('Steam wishlist sync counts additions only and resumes without repeating completed dates', async () => {
+test('Steam wishlist sync keeps additions separate and resumes without repeating completed dates', async () => {
   const now = Date.parse('2026-12-08T12:00:00Z');
   const requested = new Set();
   const read = async (url, options) => {
@@ -116,10 +118,59 @@ test('Steam wishlist sync counts additions only and resumes without repeating co
   const first = await syncSteamWishlists(null, { payload: {} }, financialKey, now, read);
   assert.equal(requested.size, 15);
   assert.equal(first.state, 'running');
-  assert.deepEqual(wishlistTotals(first.payload, 'steam', now).NOEMA, { count: 6, partial: true });
+  assert.deepEqual(wishlistTotals(first.payload, 'steam', now).NOEMA, { count: 6, partial: true, days: 3 });
+  assert.equal(wishlistBalances(first.payload, 'steam', now).NOEMA, null);
   const second = await syncSteamWishlists(null, first, financialKey, now + 300_000, read);
   assert.equal(requested.size, 30);
-  assert.deepEqual(wishlistTotals(second.payload, 'steam', now).NOEMA, { count: 12, partial: true });
+  assert.deepEqual(wishlistTotals(second.payload, 'steam', now).NOEMA, { count: 12, partial: true, days: 6 });
+});
+
+test('Steam balances wait for history, then retain older changes when the additions window rolls', async () => {
+  const now = Date.parse('2026-12-31T12:00:00Z');
+  const requested = new Set();
+  const read = async url => {
+    const appid = url.searchParams.get('appid'), date = url.searchParams.get('date');
+    const key = appid + date;
+    assert.ok(!requested.has(key));
+    requested.add(key);
+    const app_min_date = '2026/11/30';
+    if (date === '2026-12-01' && appid === '5372120') return Response.json({ response: { app_min_date } });
+    return Response.json({ response: { appid, date, app_min_date, wishlist_summary: {
+      wishlist_adds: 9, wishlist_deletes: 1, wishlist_purchases: 2, wishlist_gifts: 3,
+    } } });
+  };
+  let result = await syncSteamWishlists(null, { payload: {} }, financialKey, now, read);
+  assert.deepEqual(wishlistBalances(result.payload, 'steam', now).NOEMA, { count: null, checked: 3, totalDays: 31 });
+  for (let i = 0; i < 12 && result.state === 'running'; i++) result = await syncSteamWishlists(null, result, financialKey, now, read);
+  assert.equal(result.state, 'ready');
+  assert.equal(requested.size, 155);
+  const balances = wishlistBalances(result.payload, 'steam', now);
+  assert.equal(balances.NOEMA.count, 93);
+  assert.equal(balances.Photoncytosis.count, 90);
+  assert.equal(balances.Photoncytosis.partial, true);
+  const tomorrow = now + 86_400_000;
+  const next = await syncSteamWishlists(null, result, financialKey, tomorrow, read);
+  assert.equal(requested.size, 160);
+  assert.equal(wishlistBalances(next.payload, 'steam', tomorrow).NOEMA.count, 96);
+  assert.equal(wishlistTotals(next.payload, 'steam', tomorrow).NOEMA.count, 270);
+  const old = { daily: result.payload.daily, through: result.payload.through };
+  requested.clear();
+  const migrated = await syncSteamWishlists(null, { payload: old }, financialKey, now, read);
+  assert.equal(wishlistTotals(migrated.payload, 'steam', now).NOEMA.count, 270);
+  assert.equal(wishlistBalances(migrated.payload, 'steam', now).NOEMA.count, null);
+});
+
+test('Microsoft balances deduplicate owners, respect purchases, removals and re-additions, and preserve zero', () => {
+  const csv = ['ProductId,HashedOwner,AddedDate,PurchasedDate,RemovedDate',
+    'A,one,12/1/2026,,', 'A,one,12/1/2026,12/2/2026,', 'A,one,12/3/2026,,',
+    'A,two,2026-12-01,,2026-12-02', 'A,three,2026-12-01,2026-12-10,', 'A,three,2026-12-01,,',
+    'B,one,2026-12-01,2026-12-01,', 'C,later,2026-12-11,,'].join('\n');
+  assert.deepEqual(microsoftWishlistBalances(csv, ['A', 'B', 'C'], '2026-12-09'), { A: 2, B: 0 });
+  assert.throws(() => microsoftWishlistBalances(csv.replace('PurchasedDate', 'Other'), ['A'], '2026-12-09'), /purchase/);
+  assert.deepEqual(wishlistSum([{ count: 2 }, { count: 0 }]), { count: 2, partial: false, pending: false });
+  assert.deepEqual(wishlistSum([{ count: 2 }, null]), { count: 2, partial: true, pending: false });
+  assert.equal(wishlistSum([{ count: null }]).count, null);
+  assert.equal(wishlistSum([{ count: 9, partial: true }, { count: 3 }]).partial, true);
 });
 
 test('the built Worker protects sync, completes each cron flow and preserves statement data', async () => {
@@ -185,7 +236,8 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
       if (url.hostname === 'manage.devcenter.microsoft.com') {
         assert.equal(request.headers.get('Authorization'), 'Bearer test-insights-access');
         if (url.pathname.endsWith('/ScheduledDataset')) {
-          return Response.json({ value: [{ datasetName: 'Wishlist', selectableColumns: ['ProductID', 'HashedOwner', 'AddedDate'], availableDateRanges: ['LAST_30_DAYS'] }] });
+          return Response.json({ value: [{ datasetName: 'Wishlist', selectableColumns: ['ProductID', 'HashedOwner', 'AddedDate', 'PurchasedDate'],
+            availableDateRanges: ['LAST_30_DAYS', 'LAST_2_YEARS'], aggregationToDateRangeMapping: { Monthly: 'LAST_2_YEARS' } }] });
         }
         if (url.pathname === '/v1.0/my/analytics/acquisitions') {
           assert.equal(url.searchParams.get('applicationId'), '9P8B0VS2RP9N');
@@ -196,6 +248,10 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
           const template = await request.json();
           assert.match(template.Name, /^[A-Za-z0-9]+$/);
           if (template.Query.includes('FROM Wishlist')) {
+            if (template.Query.includes('PurchasedDate')) {
+              assert.match(template.Query, /TIMESPAN LAST_2_YEARS AGGREGATED Monthly$/);
+              return Response.json({ value: [{ queryId: balanceQueryId }] });
+            }
             assert.match(template.Query, /^SELECT ProductId, HashedOwner, AddedDate FROM Wishlist WHERE ProductId IN \('9NPNG9SC6W4W', '9P8B0VS2RP9N', '9NHT5H6MSQT0'\) TIMESPAN LAST_30_DAYS$/);
             return Response.json({ value: [{ queryId: wishlistQueryId }] });
           }
@@ -207,6 +263,7 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
           const query = await request.json();
           assert.match(query.ReportName, /^[A-Za-z0-9]+$/);
           assert.equal(query.executeNow, true);
+          if (query.QueryId === balanceQueryId) return Response.json({ value: [{ reportId: balanceReportId }] });
           if (query.QueryId === wishlistQueryId) return Response.json({ value: [{ reportId: wishlistReportId }] });
           if (query.QueryId === hourlyQueryId) return Response.json({ value: [{ reportId: hourlyReportId }] });
           assert.equal(query.QueryId, insightsQueryId);
@@ -214,6 +271,9 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
         }
         if (url.pathname.endsWith('/execution/' + hourlyReportId)) {
           return Response.json({ value: [{ executionStatus: 'Completed', reportAccessSecureLink: 'https://reports.blob.core.windows.net/store/hourly.csv?sig=fixture' }] });
+        }
+        if (url.pathname.endsWith('/execution/' + balanceReportId)) {
+          return Response.json({ value: [{ executionStatus: 'Completed', reportAccessSecureLink: 'https://reports.blob.core.windows.net/store/balances.csv?sig=fixture' }] });
         }
         if (url.pathname.endsWith('/execution/' + wishlistReportId)) {
           return Response.json({ value: [{ executionStatus: 'Completed', reportAccessSecureLink: 'https://reports.blob.core.windows.net/store/wishlist.csv?sig=fixture' }] });
@@ -223,6 +283,11 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
       }
       assert.equal(url.hostname, 'reports.blob.core.windows.net');
       assert.equal(request.headers.has('Authorization'), false);
+      if (url.pathname.endsWith('/balances.csv')) return new Response([
+        'ProductId,HashedOwner,AddedDate,PurchasedDate',
+        `9NPNG9SC6W4W,private-wishlist-owner-a,${yesterday},${today}`,
+        `9NPNG9SC6W4W,private-wishlist-owner-b,${yesterday},${yesterday}`,
+      ].join('\n'));
       if (url.pathname.endsWith('/wishlist.csv')) return new Response([
         'ProductId,HashedOwner,AddedDate',
         `9NPNG9SC6W4W,private-wishlist-owner-a,${yesterday}T01:00:00Z`,
@@ -301,6 +366,7 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
     assert.equal((await post('sync', { store: 'microsoft' })).status, 202);
     assert.equal((await post('sync', { store: 'microsoft-insights' })).status, 202);
     assert.equal((await post('sync', { store: 'microsoft-wishlist' })).status, 202);
+    assert.equal((await post('sync', { store: 'microsoft-wishlist-balance' })).status, 202);
     assert.equal((await cron()).status, 200);
     const finished = await (await get('sync')).json();
     assert.equal(finished.microsoft.state, 'ready');
@@ -328,11 +394,13 @@ test('the built Worker protects sync, completes each cron flow and preserves sta
     assert.doesNotMatch(JSON.stringify(finished), /test-entra|test-access|test-refresh|fixture/);
     const wishlists = await (await get('wishlists')).json();
     assert.equal(wishlists.stores.microsoft.state, 'ready');
-    assert.deepEqual(wishlists.stores.steam.games.NOEMA, { count: 6, partial: true });
-    assert.deepEqual(wishlists.stores.microsoft.games['Game Store Chronicle'], { count: 2, partial: false });
+    assert.deepEqual(wishlists.stores.steam.games.NOEMA, { count: 6, partial: true, days: 3 });
+    assert.deepEqual(wishlists.stores.microsoft.games['Game Store Chronicle'], { count: 2, partial: false, days: 30 });
+    assert.equal(wishlists.stores.microsoft.balanceRange, 'LAST_2_YEARS');
+    assert.deepEqual(wishlists.stores.microsoft.balances['Game Store Chronicle'], { count: 1, partial: false });
     assert.equal(wishlists.stores.microsoft.games.NOEMA.count, null);
-    const wishlistRow = await database.prepare("SELECT payload FROM sales_sync_state WHERE store='microsoft-wishlist'").first();
-    assert.doesNotMatch(wishlistRow.payload + JSON.stringify(wishlists), /private-wishlist-owner|fixture|test-access/);
+    const wishlistRows = await database.prepare("SELECT payload FROM sales_sync_state WHERE store LIKE 'microsoft-wishlist%'").all();
+    assert.doesNotMatch(JSON.stringify([wishlistRows.results, wishlists]), /private-wishlist-owner|fixture|test-access/);
 
     assert.equal((await post('sync', { store: 'microsoft' })).status, 202);
     assert.equal((await cron()).status, 200);
