@@ -21,6 +21,17 @@ export async function syncRows(db) {
   }
 }
 
+export async function wishlistSyncRows(db) {
+  try {
+    const { results } = await db.prepare(`SELECT store, state, last_success, payload FROM sales_sync_state
+      WHERE store IN ('steam-wishlist', 'microsoft-wishlist')`).all();
+    return results;
+  } catch (error) {
+    if (/no such table: (?:main\.)?sales_sync_state\b/i.test(error.message)) return [];
+    throw error;
+  }
+}
+
 export async function readDailyMonths(db, store, months) {
   if (!months.length) return {};
   try {

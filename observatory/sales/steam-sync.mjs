@@ -53,8 +53,8 @@ function salesRows(page) {
   return rows;
 }
 
-export async function syncSteam(payload, key, now, fetcher, loadDays) {
-  async function read(method, params) {
+export function steamFinancialClient(key, fetcher) {
+  return async (method, params) => {
     const url = new URL(method + '/v001/', base);
     url.search = new URLSearchParams(params);
     const response = await upstream(fetcher, url, { headers: { 'x-webapi-key': key } });
@@ -63,8 +63,11 @@ export async function syncSteam(payload, key, now, fetcher, loadDays) {
     const body = await upstreamJson(response);
     if (!body.response || typeof body.response !== 'object') throw new SalesSyncError('format');
     return body.response;
-  }
+  };
+}
 
+export async function syncSteam(payload, key, now, fetcher, loadDays) {
+  const read = steamFinancialClient(key, fetcher);
   const state = structuredClone(payload);
   const legacyDays = state.days ?? {};
   delete state.days;

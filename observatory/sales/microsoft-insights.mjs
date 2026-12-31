@@ -87,7 +87,7 @@ export async function syncMicrosoftInsights(db, row, config, now, fetcher = fetc
   }
 }
 
-async function syncAcquisitions(db, config, now, fetcher, mode, payload, reportId, requestedAt) {
+export async function microsoftInsightsClient(config, fetcher) {
   const accessToken = await getToken(config, fetcher);
   async function call(path, input, { allowMissing = false } = {}) {
     const headers = { Authorization: 'Bearer ' + accessToken };
@@ -100,22 +100,44 @@ async function syncAcquisitions(db, config, now, fetcher, mode, payload, reportI
     if (!Array.isArray(body.value)) throw new SalesSyncError('format');
     return body.value;
   }
+  return { call, accessToken };
+}
 
+export async function insightsQueryId(call, { query, name, description }) {
+  const queries = await call('ScheduledQueries', null, { allowMissing: true });
+  const existing = queries.find(item => item?.query === query && item.name === name);
+  const entry = existing ?? (await call('ScheduledQueries', { Query: query, Name: name, Description: description }))[0];
+  if (!idPattern.test(entry?.queryId ?? '')) throw new SalesSyncError('format');
+  return entry.queryId;
+}
+
+export async function queueInsightsReport(call, queryId, name, description) {
+  const [report] = await call('ScheduledReport', { QueryId: queryId, ReportName: name, Description: description, executeNow: true });
+  if (!idPattern.test(report?.reportId ?? '')) throw new SalesSyncError('format');
+  return report.reportId;
+}
+
+export async function insightsExecution(call, reportId, elapsed) {
+  if (!idPattern.test(reportId)) throw new SalesSyncError('format');
+  const path = 'ScheduledReport/execution/' + reportId;
+  const [execution] = await call(path, null, { allowMissing: true });
+  if (execution?.executionStatus || elapsed < 15 * 60_000) return execution;
+  // Without a status filter Microsoft only returns completed exports.
+  const [failed] = await call(path + '?executionStatus=Failed', null, { allowMissing: true }).catch(error => {
+    if (!(error instanceof SalesSyncError)) throw error;
+    return [];
+  });
+  return failed?.executionStatus?.toLowerCase() === 'failed' ? failed : execution;
+}
+
+async function syncAcquisitions(db, config, now, fetcher, mode, payload, reportId, requestedAt) {
+  const { call, accessToken } = await microsoftInsightsClient(config, fetcher);
   const { key, query, name, report: reportName } = exports[mode];
-  let queryId = payload[key];
   const waiting = payload => ({ payload, state: 'running', nextAt: (Math.floor(now / fiveMinutes) + 1) * fiveMinutes });
-  if (!queryId) {
-    const queries = await call('ScheduledQueries', null, { allowMissing: true });
-    const existing = queries.find(item => item?.query === query && item.name === name);
-    const entry = existing ?? (await call('ScheduledQueries', { Query: query, Name: name, Description: 'Game sales for the private Imponix dashboard.' }))[0];
-    if (!idPattern.test(entry?.queryId ?? '')) throw new SalesSyncError('format');
-    queryId = entry.queryId;
-    payload[key] = queryId;
-  }
+  const queryId = payload[key] ??= await insightsQueryId(call, { query, name, description: 'Game sales for the private Imponix dashboard.' });
   if (!reportId) {
-    const [report] = await call('ScheduledReport', { QueryId: queryId, ReportName: reportName, Description: 'Paid game acquisitions, prepaid codes and gross sales.', executeNow: true });
-    if (!idPattern.test(report?.reportId ?? '')) throw new SalesSyncError('format');
-    const pending = waiting({ ...payload, mode, reportId: report.reportId, requestedAt: now });
+    const reportId = await queueInsightsReport(call, queryId, reportName, 'Paid game acquisitions, prepaid codes and gross sales.');
+    const pending = waiting({ ...payload, mode, reportId, requestedAt: now });
     const months = [utcMonth(now, -1), utcMonth(now)];
     const daily = await readDailyMonths(db, 'microsoft', months);
     const updated = await refreshMissingEstimates(daily, months, now, accessToken, fetcher);
@@ -124,18 +146,8 @@ async function syncAcquisitions(db, config, now, fetcher, mode, payload, reportI
     const reports = monthlyAcquisitions(daily, months);
     return updated ? { ...pending, reports, daily, complete: true } : { ...pending, reports };
   }
-  if (!idPattern.test(reportId)) throw new SalesSyncError('format');
-  const executionPath = 'ScheduledReport/execution/' + reportId;
-  const [execution] = await call(executionPath, null, { allowMissing: true });
-  let status = execution?.executionStatus?.toLowerCase();
-  if (!status && now - requestedAt >= 15 * 60_000) {
-    // Microsoft filters executions to Completed by default, even for failed exports.
-    const [failed] = await call(executionPath + '?executionStatus=Failed', null, { allowMissing: true }).catch(error => {
-      if (!(error instanceof SalesSyncError)) throw error;
-      return [];
-    });
-    if (failed?.executionStatus?.toLowerCase() === 'failed') status = 'failed';
-  }
+  const execution = await insightsExecution(call, reportId, now - requestedAt);
+  const status = execution?.executionStatus?.toLowerCase();
   if (!['completed', 'failed'].includes(status) && now - requestedAt < oneDay) return waiting({ ...payload, mode, reportId, requestedAt });
   if (status !== 'completed') {
     if (mode === 'hourly') payload.nextHistoryAt = now;
@@ -258,6 +270,7 @@ async function mergeAcquisitions(db, incoming, months, mode, from, to, savedHour
 }
 
 function requestStage(path, input) {
+  if (path.startsWith('ScheduledDataset')) return 'Check available datasets';
   if (path === 'ScheduledQueries') return input ? 'Create report query' : 'Find report query';
   return input ? 'Queue report' : 'Check report';
 }

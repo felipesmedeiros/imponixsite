@@ -2,17 +2,21 @@ import { callbackPath, clearOauthCookie, microsoftConfig, receiveMicrosoft, seal
 import { syncMicrosoft } from './microsoft-sync.mjs';
 import { syncMicrosoftInsights } from './microsoft-insights.mjs';
 import { syncSteam } from './steam-sync.mjs';
-import { acquire, authorizeStore, finishSync, readDailyMonths, release, syncRows } from './sync-storage.mjs';
+import { acquire, authorizeStore, finishSync, readDailyMonths, release, syncRows, wishlistSyncRows } from './sync-storage.mjs';
 import { fiveMinutes, oneDay, SalesSyncError } from './sync-provider.mjs';
+import { syncMicrosoftWishlists, syncSteamWishlists, wishlistTotals, wishlistWindow } from './wishlist-sync.mjs';
 
 const syncPath = '/observatory/sales/api/sync';
 const connectPath = '/observatory/sales/api/connect-microsoft';
+const wishlistPath = '/observatory/sales/api/wishlists';
 const syncProviders = {
   steam: (db, row, config, now, fetcher) => syncSteam(row.payload, config, now, fetcher, months => readDailyMonths(db, 'steam', months)),
   microsoft: syncMicrosoft,
   'microsoft-insights': syncMicrosoftInsights,
+  'steam-wishlist': syncSteamWishlists,
+  'microsoft-wishlist': syncMicrosoftWishlists,
 };
-export const salesSyncPaths = new Set([syncPath, connectPath, callbackPath]);
+export const salesSyncPaths = new Set([syncPath, connectPath, callbackPath, wishlistPath]);
 
 function configs(env) {
   const key = env.STEAM_FINANCIAL_API_KEY?.trim();
@@ -20,10 +24,15 @@ function configs(env) {
   return { steam: key || null, microsoft, 'microsoft-insights': microsoft };
 }
 
+function wishlistConfigs({ steam, microsoft }) {
+  return { 'steam-wishlist': steam, 'microsoft-wishlist': microsoft };
+}
+
 export async function runSalesSync(env, { now = Date.now(), fetcher = fetch } = {}) {
   const db = env.OBSERVATORY_DB;
   if (!db) return;
-  await Promise.all(Object.entries(configs(env)).filter(([, config]) => config).map(async ([store, config]) => {
+  const settings = configs(env);
+  await Promise.all(Object.entries({ ...settings, ...wishlistConfigs(settings) }).filter(([, config]) => config).map(async ([store, config]) => {
     const row = await acquire(db, store, now);
     if (!row) return;
     try {
@@ -54,11 +63,28 @@ async function publicStatus(db, settings) {
   }));
 }
 
+async function wishlistStatus(db, settings, now) {
+  const records = new Map((await wishlistSyncRows(db)).map(row => [row.store, row]));
+  const stores = Object.fromEntries(['steam', 'microsoft'].map(store => {
+    const row = records.get(store + '-wishlist');
+    return [store, {
+      state: settings[store] ? row?.state ?? 'queued' : 'not-configured',
+      lastSuccess: row?.last_success ?? null,
+      games: wishlistTotals(row ? JSON.parse(row.payload) : {}, store, now),
+    }];
+  }));
+  return { ...wishlistWindow(now), stores };
+}
+
 export async function handleSalesSync(request, env, { headers, json, readJson, fetcher = fetch }) {
   const path = new URL(request.url).pathname;
   const db = env.OBSERVATORY_DB;
   if (!db) return json({ error: 'Sales sync storage is unavailable.' }, 503);
   const settings = configs(env);
+  if (path === wishlistPath) {
+    if (!['GET', 'HEAD'].includes(request.method)) return json({ error: 'Method not allowed.' }, 405);
+    return json(request.method === 'HEAD' ? {} : await wishlistStatus(db, settings, Date.now()));
+  }
   if (path === callbackPath) {
     if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
     let result = 'failed', row;
@@ -93,7 +119,8 @@ export async function handleSalesSync(request, env, { headers, json, readJson, f
 
   let store;
   try { ({ store } = await readJson(request)); } catch { return json({ error: 'Select a storefront.' }, 400); }
-  if (!Object.hasOwn(settings, store) || !settings[store]) return json({ error: 'Connect this storefront first.' }, 409);
+  const connections = { ...settings, ...wishlistConfigs(settings) };
+  if (!Object.hasOwn(connections, store) || !connections[store]) return json({ error: 'Connect this storefront first.' }, 409);
   const now = Date.now();
   const row = await acquire(db, store, now, true);
   if (!row) return json({ error: 'A sync is already running.' }, 409);

@@ -4,6 +4,7 @@ import { initReleaseCalendar } from './calendar.mjs';
 
 const $ = id => document.getElementById(id);
 const api = '/observatory/sales/api/reports';
+const wishlistApi = '/observatory/sales/api/wishlists';
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const copies = new Intl.NumberFormat('en-US');
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 2 });
@@ -26,6 +27,7 @@ const syncKeys = [...storeKeys, 'microsoft-insights'];
 const dialog = $('import-dialog');
 
 let reports = [];
+let wishlists;
 let dateRange = null;
 let dateRequest = 0;
 let trendDaily = null;
@@ -319,6 +321,47 @@ function renderPayouts(payouts) {
   }));
 }
 
+function renderWishlists() {
+  if (!wishlists) return;
+  const selectedStore = $('store').value;
+  const selectedGame = $('game').value;
+  const storefronts = selectedStore ? [selectedStore] : storeKeys;
+  const start = dayFormat.format(new Date(wishlists.from));
+  const end = dayFormat.format(new Date(wishlists.through));
+  $('wishlists-period').textContent = `Last 30 complete days (${start} to ${end}, UTC). * indicates incomplete coverage.`;
+  for (const store of storeKeys) $('wishlists-' + store).hidden = !storefronts.includes(store);
+  const rows = games.filter(game => (!selectedGame || nameKey(game.name) === selectedGame)
+    && storefronts.some(store => game[store]?.length));
+  const breakdown = $('wishlist-breakdown');
+  if (!rows.length) emptyTable(breakdown, storefronts.length + 1, 'Wishlist data is unavailable for this selection.');
+  else breakdown.replaceChildren(...rows.map(game => {
+    const row = el('tr');
+    const name = el('th', game.name);
+    name.scope = 'row';
+    row.append(name);
+    for (const store of storefronts) {
+      const { count, partial } = wishlists.stores[store].games[game.name];
+      const cell = el('td', count == null ? '—' : copies.format(count));
+      if (partial) {
+        const marker = el('sup', '*', 'partial-amount');
+        marker.title = 'Wishlist data is missing for some dates';
+        marker.setAttribute('aria-label', 'Incomplete wishlist coverage');
+        cell.append(marker);
+      }
+      row.append(cell);
+    }
+    return row;
+  }));
+  $('wishlist-sources').replaceChildren(...storefronts.map(store => {
+    const source = el('section', undefined, 'source');
+    const { state, lastSuccess } = wishlists.stores[store];
+    const message = wishlistMessages[state] ?? 'Wishlist sync is unavailable.';
+    source.append(el('h3', stores[store]), el('p', lastSuccess
+      ? `${message} Last synced ${syncDateFormat.format(new Date(lastSuccess))}.` : message));
+    return source;
+  }));
+}
+
 function renderSources(selectedMonth) {
   $('sources').replaceChildren(...storeKeys.map(store => {
     const source = el('section', undefined, 'source');
@@ -365,6 +408,7 @@ function render() {
   renderSalesTrend(sales, monthly, month, store, game);
   const through = dateRange?.to ?? (month && month < currentDay.slice(0, 7) ? salesMonthEnd(month) : currentDay);
   renderBreakdown(rows, { game, store, through });
+  renderWishlists();
   renderPayouts(matching.filter(report => report.kind === 'payout' && (!dateRange || includesMonth(report.month, dateRange.from, dateRange.to))));
   renderSources(dateRange ? '' : month);
 }
@@ -444,6 +488,14 @@ const syncMessages = {
   'export-expired': 'The export expired. Sync will request a new one.',
   provider: 'The storefront could not be reached or returned an error.',
 };
+const wishlistMessages = {
+  ...syncMessages,
+  queued: 'Waiting for the first wishlist sync.',
+  running: 'Wishlist sync is in progress.',
+  ready: 'Wishlist sync is active.',
+  'not-configured': 'Connect this storefront to sync wishlists.',
+  dataset: 'Wishlist reports are unavailable to the Microsoft connection.',
+};
 let syncTimer;
 let syncRequest = 0;
 const lastSyncSuccess = new Map();
@@ -454,8 +506,18 @@ async function loadSync() {
   const requestId = ++syncRequest;
   let delay = 5 * 60_000;
   try {
-    const connections = await request(undefined, syncApi);
+    const [connections, wishlistResult] = await Promise.all([
+      request(undefined, syncApi),
+      request(undefined, wishlistApi).catch(() => null),
+    ]);
     if (requestId !== syncRequest) return;
+    if (wishlistResult) {
+      wishlists = wishlistResult;
+      renderWishlists();
+      if (Object.values(wishlists.stores).some(({ state }) => pending(state))) delay = 30_000;
+    } else if (!wishlists) {
+      emptyTable($('wishlist-breakdown'), 3, 'Wishlist figures could not be loaded.');
+    }
     for (const [store, { state, lastSuccess }] of Object.entries(connections)) {
       let message = syncMessages[state];
       if (state === 'not-configured') message = store === 'steam'

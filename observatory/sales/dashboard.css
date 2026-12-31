@@ -106,6 +106,7 @@ th:last-child, td:last-child { padding-right: 0; }
 thead th { color: var(--muted); font-weight: 600; }
 tbody th { font-weight: 600; }
 .details th:not(:first-child), .details td:not(:first-child) { text-align: right; }
+.wishlists-table th:not(:first-child), .wishlists-table td:not(:first-child) { text-align: right; }
 td { font-variant-numeric: tabular-nums; }
 .game-link { border: 0; padding: 0; background: none; color: var(--steam); text-align: left; text-underline-offset: .2em; }
 .game-link:hover { text-decoration: underline; }

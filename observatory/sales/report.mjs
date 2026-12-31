@@ -56,6 +56,33 @@ function columnsFrom(input, { allowEmpty = false } = {}) {
   };
 }
 
+export function microsoftWishlistDays(text, productIds, from, through) {
+  const { find, data } = columnsFrom(text, { allowEmpty: true });
+  if (!['ProductId', 'HashedOwner', 'AddedDate'].every(field => find(field))) {
+    throw new Error('Unrecognized Microsoft Wishlist report.');
+  }
+  const known = new Set(productIds);
+  const days = {};
+  const seen = new Set();
+  for (const { productid, hashedowner, addeddate } of data) {
+    const id = productid.toUpperCase();
+    if (!known.has(id)) continue;
+    const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:$|\s)/.exec(addeddate);
+    const date = us
+      ? `${us[3]}-${us[1].padStart(2, '0')}-${us[2].padStart(2, '0')}`
+      : addeddate.slice(0, 10);
+    if (!isSalesDay(date) || !hashedowner) throw new Error('Incomplete Microsoft Wishlist row.');
+    const counts = days[id] ??= {};
+    if (date < from || date > through) continue;
+    // A license can appear under several markets, clients, SKUs or transactions.
+    const key = JSON.stringify([id, date, hashedowner]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    counts[date] = (counts[date] ?? 0) + 1;
+  }
+  return days;
+}
+
 function number(value, label, integer = false, { extendedPrecision = false } = {}) {
   if (value == null || value === '') return null;
   const clean = value.replace(/(^[-+]?)(?:US\$|\$)/i, '$1')
