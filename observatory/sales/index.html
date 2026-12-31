@@ -93,6 +93,32 @@
       </div>
     </section>
 
+    <section class="panel threshold" id="threshold" aria-labelledby="threshold-title">
+      <div class="threshold-heading">
+        <h2 id="threshold-title">GST/QST threshold <span>· C$30,000</span></h2>
+        <span>Estimated royalties by sale date · All games · Both stores · CAD</span>
+        <strong id="threshold-badge" hidden></strong>
+      </div>
+      <div id="threshold-notice" role="status">Loading royalty estimates…</div>
+      <button class="secondary" id="threshold-retry" type="button" hidden>Retry</button>
+      <div id="threshold-body" hidden>
+        <div id="threshold-meters"></div>
+        <details id="threshold-details">
+          <summary>Quarterly breakdown and payment timing</summary>
+          <p id="threshold-method"></p>
+          <div class="table-scroll">
+            <table aria-label="Estimated royalties in Canadian dollars">
+              <thead><tr><th scope="col">Period</th><th scope="col">Steam</th><th scope="col">Microsoft</th><th scope="col">By sale date</th><th scope="col">By estimated due date</th></tr></thead>
+              <tbody id="threshold-rows"></tbody>
+            </table>
+          </div>
+          <p id="threshold-fx"></p>
+          <p>These estimates cover Imponix royalties before withholding. Allow for other taxable business revenue, including zero-rated supplies and associated businesses. Check actual due dates or earlier payments before deciding when to register.</p>
+          <p class="threshold-links"><a href="https://www.revenuquebec.ca/en/businesses/consumption-taxes/gsthst-and-qst/registering-for-the-gst-and-qst/small-suppliers/" target="_blank" rel="noreferrer">Revenu Québec rules</a><a href="https://www.bankofcanada.ca/rates/exchange/daily-exchange-rates-/" target="_blank" rel="noreferrer">Bank of Canada rates</a></p>
+        </details>
+      </div>
+    </section>
+
     <section class="panel" aria-labelledby="trend-title">
       <div class="panel-heading">
         <div><h2 id="trend-title">Sales by month</h2><p id="trend-description">Net sales before storefront fees, in USD.</p></div>

@@ -4,6 +4,7 @@ import { verifyAccess } from './auth.mjs';
 import { catalogFor } from './catalogs.mjs';
 import { HistoryStore, downloadChunk } from './store.mjs';
 import { handleSalesReports } from './sales/handler.mjs';
+import { handleThreshold } from './sales/threshold.mjs';
 import { callbackPath, microsoftCallbackGrant } from './sales/microsoft-auth.mjs';
 import { handleSalesSync, salesSyncPaths } from './sales/sync.mjs';
 
@@ -79,6 +80,7 @@ export async function handleObservatory(request, env, { authorize, config = acce
   if (path === '/observatory') return new Response(null, { status: 308, headers: { ...headers, Location: '/observatory/' } });
   if (path === '/observatory/sales') return new Response(null, { status: 308, headers: { ...headers, Location: '/observatory/sales/' } });
   if (path === '/observatory/sales/api/reports') return handleSalesReports(request, env.OBSERVATORY_DB, json, readJson);
+  if (path === '/observatory/sales/api/threshold') return handleThreshold(request, env.OBSERVATORY_DB, json);
   if (salesSyncPaths.has(path)) {
     try { return await handleSalesSync(request, env, { headers, json, readJson }); }
     catch { return json({ error: 'Sales sync is temporarily unavailable.' }, 502); }

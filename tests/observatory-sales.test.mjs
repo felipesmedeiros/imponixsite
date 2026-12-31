@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { microsoftInsightsReports, microsoftXboxAcquisitionReports, parseReport, reportWithMapping } from '../observatory/sales/report.mjs';
 import { currentSalesMonth, firstSalesDay, groupByGame, isSalesDay, isSelectableSalesDay, mergeSalesReports, refundShare, salesInRange, salesTrendPeriods, salesWithEarnings, summarizeReportedMetrics, sumMetrics, validateReport } from '../observatory/sales/model.mjs';
+import { thresholdSummary } from '../observatory/sales/threshold.mjs';
 
 const steam = [
   'report_month,product_id,product_name,paid_units,gross_sales_usd,refunds_usd,publisher_earnings_usd',
@@ -251,12 +252,86 @@ test('the native Steam country CSV adds net figures without replacing statement 
   assert.deepEqual(steamPeriod.rows[0], { game: 'Game Store Chronicle', units: 12, gross: 10062500, refunds: 152500, earnings: 6495400, netUnits: 11, net: 2084000 });
 });
 
+function royaltyDay(day, usd, store = 'steam') {
+  return { store, day, month: day.slice(0, 7), rows: [{ game: 'Test', earnings: Math.round(usd * 10000) }] };
+}
+
+test('GST/QST uses historical CAD rates, studio earnings and threshold warnings at the cent', () => {
+  const today = '2026-12-31';
+  for (const [usd, level] of [[24999.99, 'normal'], [25000, 'watch'], [28000, 'near'], [30000, 'at'], [30000.01, 'over']]) {
+    const { sales } = thresholdSummary([], [royaltyDay(today, usd)], { [today]: 10000 }, today);
+    assert.equal(sales.running.level, level);
+    assert.equal(sales.crossing?.kind, usd > 30000 ? 'single' : undefined);
+  }
+  const daily = [
+    { store: 'steam', day: '2026-12-12', month: '2026-12', rows: [{ game: 'Test', net: 1000000, gross: 1600000 }] },
+    { store: 'steam', day: '2026-12-14', month: '2026-12', rows: [{ game: 'Test', net: -100000 }] },
+    { store: 'microsoft', month: '2026-12', day: '2026-12-14', rows: [{ game: 'Test', estimatedEarnings: 350000, units: 5 }] },
+  ];
+  const reports = [
+    { kind: 'steam-api', ...daily[0], rows: [{ game: 'Test', net: 900000 }] },
+    { kind: 'payout', store: 'steam', month: '2026-12', payout: 2000000 },
+    { kind: 'sales', ...royaltyDay(today, 7000) },
+    { kind: 'microsoft-insights', ...daily[2] },
+    { kind: 'microsoft-api', ...royaltyDay(today, 30, 'microsoft') },
+  ];
+  const { sales, due } = thresholdSummary(reports, daily, {
+    '2026-12-11': 14000, '2026-12-14': 13500, '2026-12-31': 14500,
+  }, today);
+  // Saturday uses Friday, refunds keep their sign and reported MS earnings replace estimates.
+  assert.equal(sales.running.steam, 8855);
+  assert.equal(sales.running.microsoft, 4350);
+  assert.equal(sales.running.total, 13205);
+  assert.equal(due.running.total, null);
+});
+
+test('GST/QST rolls calendar quarters separately, preserves prior crossings and shifts royalty deadlines', () => {
+  const days = ['2026-01-15', '2026-04-10', '2026-09-01', '2026-12-05', '2027-01-01'];
+  const daily = days.map((day, i) => royaltyDay(day, i === 4 ? 500 : 8000, i === 3 ? 'microsoft' : 'steam'));
+  const rates = Object.fromEntries([...days, '2026-03-02', '2026-05-30', '2026-10-30', '2027-02-12'].map(d => [d, 10000]));
+  const { sales, due } = thresholdSummary([], daily, rates, '2027-01-01');
+  assert.deepEqual([sales.completed.from, sales.completed.to, sales.completed.total], ['2026-01-01', '2026-12-31', 3200000]);
+  assert.equal(sales.running.from, '2026-04-01');
+  assert.equal(sales.running.total, 2450000);
+  assert.equal(sales.quarters.at(-1).total, 50000);
+  assert.deepEqual(sales.crossing, { kind: 'four', day: '2026-12-31' });
+  assert.equal(due.running.total, 1600000);
+  assert.equal(due.completed.total, 2400000);
+  assert.equal(due.crossing, undefined);
+  assert.equal(thresholdSummary([], daily, rates, '2027-02-14').due.running.microsoft, 800000);
+  const reversal = thresholdSummary([], [royaltyDay(days[0], 30001), royaltyDay('2026-01-16', -1000)], rates, '2027-01-01');
+  assert.deepEqual(reversal.sales.crossing, { kind: 'single', day: days[0] });
+});
+
+test('GST/QST marks incomplete earnings and stale FX gaps without substituting a future rate or zero', () => {
+  const days = [royaltyDay('2026-11-01', 200), royaltyDay('2026-11-10', 1)];
+  const rates = { '2026-11-02': 13500 };
+  const noRate = thresholdSummary([], days, rates, '2026-11-10');
+  assert.equal(noRate.sales.running.total, null);
+  assert.equal(noRate.sales.running.partial, true);
+  days.push({ ...royaltyDay('2026-11-03', 0), rows: [{ game: 'Other', units: 1, earnings: null }] });
+  const partial = thresholdSummary([], days, { ...rates, '2026-11-10': 14000 }, '2026-11-10');
+  assert.equal(partial.sales.running.total, 140);
+  assert.equal(partial.sales.running.partial, true);
+});
+
 test('built Worker serves private sales, isolates D1 data and safely handles repeated or concurrent imports', async () => {
   const build = resolve(import.meta.dirname, '..', 'dist', 'server');
   const config = JSON.parse(await readFile(resolve(build, 'wrangler.json'), 'utf8'));
   const paths = (await readdir(build, { recursive: true })).filter(path => path.endsWith('.js'))
     .sort((a, b) => a === 'index.js' ? -1 : b === 'index.js' ? 1 : a.localeCompare(b));
+  let fxRequests = 0;
+  const saleDay = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
   const runtime = new Miniflare({
+    outboundService: async request => {
+      const url = new URL(request.url);
+      assert.equal(url.origin + url.pathname, 'https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json');
+      assert.deepEqual([...url.searchParams.keys()], ['start_date', 'end_date']);
+      assert.equal(request.headers.has('Cookie'), false);
+      fxRequests++;
+      if (fxRequests !== 2) return new Response('Unavailable', { status: 503 });
+      return Response.json({ observations: [{ d: saleDay, FXUSDCAD: { v: '1.4150' } }] });
+    },
     modules: paths.map(path => ({ type: 'ESModule', path: resolve(build, path) })),
     compatibilityDate: config.compatibility_date, compatibilityFlags: config.compatibility_flags,
     bindings: { OBSERVATORY_LOCAL_DEV: '1' }, d1Databases: { OBSERVATORY_DB: 'sales-regression' }, d1Persist: false,
@@ -269,12 +344,16 @@ test('built Worker serves private sales, isolates D1 data and safely handles rep
     method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(report),
   });
   try {
-    for (const path of [page, page + 'model.mjs', page + 'calendar.mjs', api]) {
+    const tracker = page + 'api/threshold';
+    for (const path of [page, page + 'model.mjs', page + 'calendar.mjs', api, tracker]) {
       const response = await runtime.dispatchFetch('https://imponix.com' + path);
       assert.equal(response.status, 401);
       assert.match(response.headers.get('Cache-Control'), /no-store/);
     }
     const html = await (await get(page)).text();
+    assert.match(html, /GST\/QST threshold/);
+    assert.deepEqual(await (await get(tracker)).json(), { empty: true });
+    assert.equal((await runtime.dispatchFetch(base + tracker, { method: 'POST', headers: { Origin: base } })).status, 405);
     assert.match(html, /Game sales/);
     assert.match(html, /Imponix earnings/);
     assert.match(html, /id="release-calendar"/);
@@ -308,6 +387,20 @@ test('built Worker serves private sales, isolates D1 data and safely handles rep
     assert.equal(reports.find(report => report.kind === 'payout').payout, 1e6);
     assert.equal(reports.find(report => report.kind === 'sales' && report.store === 'steam').revision, 2);
     const db = await runtime.getD1Database('OBSERVATORY_DB');
+    await db.prepare(`INSERT INTO sales_monthly_reports VALUES ('steam-api', 'steam', ?, 1, ?, ?)`)
+      .bind(saleDay.slice(0, 7), saleDay, JSON.stringify({ rows: [{ game: 'Test', net: 1000000 }] })).run();
+    assert.equal((await get(tracker)).status, 502);
+    const response = await get(tracker);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('Cache-Control'), /no-store/);
+    assert.equal((await response.json()).sales.running.total, 9905);
+    assert.equal((await (await get(tracker)).json()).rate, 1.415);
+    assert.equal(fxRequests, 2);
+    await db.prepare('UPDATE sales_fx SET checked=0').run();
+    const fallback = await (await get(tracker)).json();
+    assert.equal(fallback.cached, true);
+    assert.equal(fallback.sales.running.total, 9905);
+    assert.equal(fxRequests, 3);
     const { results } = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'observatory_%'").all();
     assert.deepEqual(results, [], 'The sales feature does not create or modify Observatory history tables.');
   } finally { await runtime.dispose(); }

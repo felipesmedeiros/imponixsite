@@ -5,6 +5,7 @@ import { initReleaseCalendar } from './calendar.mjs';
 const $ = id => document.getElementById(id);
 const api = '/observatory/sales/api/reports';
 const wishlistApi = '/observatory/sales/api/wishlists';
+const thresholdApi = '/observatory/sales/api/threshold';
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const copies = new Intl.NumberFormat('en-US');
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 2 });
@@ -505,6 +506,107 @@ function requestDaily(from, to) {
   return request(undefined, api + '?' + new URLSearchParams({ from, to }));
 }
 
+const cadFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const cad = cents => cents == null ? '—' : (cents < 0 ? '−' : '') + 'C$' + cadFormat.format(Math.abs(cents) / 100);
+const thresholdDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+const dayLabel = day => thresholdDate.format(new Date(day));
+const quarterLabel = day => 'Q' + Math.ceil(Number(day.slice(5, 7)) / 3) + ' ' + day.slice(0, 4);
+const thresholdBands = {
+  unknown: 'Awaiting data', normal: 'Below C$25,000', watch: 'C$25,000 warning', near: 'C$28,000 warning',
+  at: 'At C$30,000', over: 'Over C$30,000',
+};
+
+function thresholdMeter(label, data, limit) {
+  const { total, level, from, to, partial } = data;
+  const card = el('div', undefined, 'threshold-meter');
+  card.dataset.level = level;
+  const title = el('h3', label);
+  const amount = el('strong', cad(total) + (partial ? '*' : ''));
+  const dates = el('span', dayLabel(from) + ' – ' + dayLabel(to));
+  const bar = el('div', undefined, 'threshold-bar');
+  const fill = el('div');
+  fill.style.width = Math.max(0, Math.min(100, total / limit * 100)) + '%';
+  bar.append(fill);
+  const gap = total == null ? (partial ? 'Incomplete data' : 'No reported earnings') : total === limit ? 'At the limit' :
+    cad(Math.abs(limit - total)) + (total > limit ? ' above limit' : ' to limit');
+  card.append(title, amount, dates, bar, el('span', gap));
+  return card;
+}
+
+function renderThreshold({ sales, due, limit, latest, rate, cached, stale, monthlyRate, today }) {
+  const periods = [['Four quarters to date', 'running'], ['This quarter', 'current'], ['Last four completed', 'completed']];
+  const windows = data => periods.map(([label, key]) => [label, key === 'current' ? data.quarters.at(-1) : data[key]]);
+  const estimates = [sales, due].flatMap((data, i) => windows(data).map(([label, entry]) =>
+    ({ ...entry, label: label + (i ? ' by estimated due date' : ' by sale date') })));
+  const highest = estimates.filter(item => item.total != null).sort((a, b) => b.total - a.total)[0];
+  const messages = [];
+  const crossing = due.crossing || sales.crossing;
+  if (crossing) {
+    messages.push((due.crossing ? 'Estimated due dates' : 'Sale dates') + ' indicate a possible ' +
+      (crossing.kind === 'single' ? 'single-quarter crossing on ' : 'four-quarter crossing at ') +
+      dayLabel(crossing.day) + '. Verify royalty dates and registration timing now.');
+  } else if (highest && highest.level !== 'normal') {
+    const action = {
+      watch: 'Review other taxable revenue.', near: 'Prepare registration details.',
+      at: 'Exactly at the limit. Check the next royalty.',
+      over: 'Check registration timing. The four-quarter test uses completed quarters.',
+    };
+    messages.push(highest.label + ' reached ' + cad(highest.total) + '. ' + action[highest.level]);
+  }
+  const partial = estimates.some(item => item.partial);
+  if (partial) messages.push('* Some earnings or exchange rates are missing. Totals are incomplete.');
+  if (stale.length) messages.push('Sync needs review for ' + stale.map(key => stores[key]).join(' and ') + '.');
+  if (cached || Date.parse(today) - Date.parse(latest) > 7 * 86400000) {
+    messages.push('Using saved rates through ' + dayLabel(latest) + '.');
+  }
+  const level = crossing ? 'over' : highest?.level ?? 'unknown';
+  $('threshold').dataset.level = level;
+  $('threshold-badge').hidden = false;
+  $('threshold-badge').textContent = messages.length && ['normal', 'unknown'].includes(level)
+    ? 'Check coverage' : thresholdBands[level];
+  $('threshold-notice').textContent = messages.join(' ');
+  $('threshold-meters').replaceChildren(...windows(sales).map(([label, data]) => thresholdMeter(label, data, limit)));
+  $('threshold-method').textContent = 'The first bar combines this quarter with the previous three for early warning. The last column moves royalties to estimated payment deadlines, 30 days after month-end for Steam and 45 for Microsoft. Earlier payments and minimum payout holds can change the dates.';
+  const breakdown = sales.quarters.map((q, i) => [quarterLabel(q.from), q, due.quarters[i]]);
+  breakdown.push(['Last four completed', sales.completed, due.completed], ['Four quarters to date', sales.running, due.running]);
+  $('threshold-rows').replaceChildren(...breakdown.map(([label, sale, payment]) => {
+    const row = el('tr');
+    const name = el('th', label);
+    name.scope = 'row';
+    row.append(name, el('td', cad(sale.steam)), el('td', cad(sale.microsoft)));
+    for (const amount of [sale, payment]) {
+      const cell = el('td', cad(amount.total) + (amount.partial ? '*' : ''));
+      cell.dataset.level = amount.level;
+      row.append(cell);
+    }
+    return row;
+  }));
+  $('threshold-fx').textContent = 'Each USD amount uses the Bank of Canada rate on or before its date. Latest rate on ' +
+    dayLabel(latest) + ' · US$1 = C$' + rate.toFixed(4) + '.' +
+    (monthlyRate ? ' Monthly earnings without matching daily amounts use month-end or today for the open month.' : '');
+  $('threshold-body').hidden = false;
+}
+
+let thresholdRequest = 0;
+let nextThresholdCheck = 0;
+async function loadThreshold() {
+  const id = ++thresholdRequest;
+  nextThresholdCheck = Date.now() + 3_600_000;
+  $('threshold-retry').hidden = true;
+  try {
+    const result = await request(undefined, thresholdApi);
+    if (id !== thresholdRequest) return;
+    if (!result.empty) return renderThreshold(result);
+    $('threshold-notice').textContent = 'Waiting for synced Steam or Microsoft sales.';
+  } catch (error) {
+    if (id !== thresholdRequest) return;
+    $('threshold-notice').textContent = error.message;
+    $('threshold-retry').hidden = false;
+    nextThresholdCheck = Date.now() + 300_000;
+  }
+  $('threshold-body').hidden = $('threshold-badge').hidden = true;
+}
+
 async function load() {
   const range = dateRange;
   const requestId = dateRequest;
@@ -513,6 +615,7 @@ async function load() {
   if (range === dateRange && requestId === dateRequest) dateRange = { ...range, daily: dated.daily };
   populateFilters();
   render();
+  void loadThreshold();
   $('import-open').disabled = false;
 }
 
@@ -629,6 +732,8 @@ async function loadSync() {
       lastSyncSuccess.has(store) && lastSyncSuccess.get(store) !== lastSuccess)) {
       await load();
       if (requestId !== syncRequest) return;
+    } else if (nextThresholdCheck && Date.now() >= nextThresholdCheck) {
+      void loadThreshold();
     }
     for (const [store, { lastSuccess }] of Object.entries(connections)) lastSyncSuccess.set(store, lastSuccess);
   } catch (error) {
@@ -751,6 +856,7 @@ document.addEventListener('keydown', event => {
   }
 });
 $('date-range').addEventListener('submit', applyDates);
+$('threshold-retry').addEventListener('click', loadThreshold);
 $('date-from').min = $('date-to').min = firstSalesDay;
 $('date-from').value = dateRange.from;
 $('date-to').value = dateRange.to;
@@ -780,5 +886,8 @@ if (returned) {
   window.history.replaceState(null, '', window.location.pathname + '#sync-title');
   $('sync-title').scrollIntoView();
 }
-load().catch(error => status('notice', error.message, true));
+load().catch(error => {
+  status('notice', error.message, true);
+  void loadThreshold();
+});
 loadSync();

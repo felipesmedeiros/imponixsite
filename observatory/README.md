@@ -93,6 +93,25 @@ Payouts use a separate CSV template. Enter the total paid to the studio in USD
 for that storefront and payment month. Payouts and earnings are independent
 figures.
 
+### GST/QST threshold
+
+The private `GET /observatory/sales/api/threshold` route estimates studio
+royalties across both storefronts independently of the dashboard filters.
+It reads automatic reports only. Payout imports and archived statements do
+not add revenue. Daily amounts use the Bank of Canada FXUSDCAD rate on that
+date or the most recent prior observation within seven days. When a reported
+monthly royalty replaces daily estimates, conversion uses the month end
+or today for an open month. The Worker caches public quotes in `sales_fx`
+and checks for updates hourly on demand. No sales data leaves the Worker.
+
+Warnings appear at C$25,000, C$28,000 and C$30,000. The tracker distinguishes
+reaching the limit from exceeding it. Dates follow Québec calendar quarters.
+The running four-quarter figure is an early warning. The other checks cover a
+single quarter and four completed quarters. The timing comparison shifts
+royalties to 30 days after month-end for Steam and 45 for Microsoft.
+Actual earlier payments, payment holds, other taxable supplies and associated
+businesses require separate review. This is a planning estimate.
+
 ### Connect automatic sales sync
 
 Set the following as encrypted secrets under **Workers & Pages →
