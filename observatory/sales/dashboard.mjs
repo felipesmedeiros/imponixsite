@@ -343,9 +343,9 @@ function renderPayouts(payouts) {
 function wishlistCell(metric, balance) {
   const cell = el('td', '—', balance ? undefined : 'wish-start');
   if (metric?.count == null) {
-    if (metric?.pending) {
+    if (metric?.pending || metric?.totalDays) {
       cell.classList.add('wish-pending');
-      cell.textContent = metric.totalDays ? `Syncing ${Math.floor(100 * metric.checked / metric.totalDays)}%` : 'Syncing…';
+      cell.textContent = metric.totalDays ? `${Math.floor(100 * metric.checked / metric.totalDays)}% loaded` : 'Syncing…';
       if (metric.totalDays) cell.title = `${metric.checked} of ${metric.totalDays} days checked`;
     }
     return cell;
@@ -416,7 +416,11 @@ function renderWishlists() {
   $('wishlists-period').textContent = `Additions from ${start} to ${end} (UTC) and estimated outstanding wishlists through ${end}. * indicates incomplete coverage.`;
   const rows = games.filter(game => (!selectedGame || nameKey(game.name) === selectedGame)
     && storefronts.some(store => game[store]?.length));
-  $('wishlist-history').hidden = !storefronts.includes('steam') || wishlists.stores.steam.state !== 'running';
+  const steam = wishlists.stores.steam;
+  const canResume = steam.state === 'provider' && Object.values(steam.balances ?? {}).some(entry => entry?.checked < entry?.totalDays)
+    && Date.now() - Date.parse(steam.lastSuccess) >= 5 * 60_000;
+  $('wishlist-history').hidden = !storefronts.includes('steam') || (steam.state !== 'running' && !canResume);
+  $('wishlist-history').textContent = canResume ? 'Resume Steam history' : 'Load Steam history faster';
   renderWishlistTable(rows, storefronts);
   const notes = [];
   if (storefronts.includes('steam')) notes.push('Steam balance uses reported additions since tracking began, minus deletions, purchases and gifts.');
@@ -567,6 +571,7 @@ const syncMessages = {
   'too-large': 'The export exceeded the sync size limit.',
   'export-expired': 'The export expired. Sync will request a new one.',
   provider: 'The storefront could not be reached or returned an error.',
+  'rate-limit': 'Steam requested a pause. Scheduled sync will retry automatically.',
 };
 const wishlistMessages = {
   ...syncMessages,
@@ -586,11 +591,12 @@ async function continueWishlistHistory() {
   button.disabled = true;
   status('wishlist-history-notice', 'Loading Steam history while this tab is open. Scheduled sync will continue if you close it.');
   try {
-    while (wishlists.stores.steam.state === 'running') {
+    let running = true;
+    while (running) {
       const { state } = await request({ method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ store: 'steam-wishlist', continueHistory: true }) }, syncApi);
-      if (state !== 'running') break;
-      await new Promise(resolve => setTimeout(resolve, 5500));
+      running = state === 'running';
+      if (running) await new Promise(resolve => setTimeout(resolve, 15500));
     }
     status('wishlist-history-notice');
   } catch {

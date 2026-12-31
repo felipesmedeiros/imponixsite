@@ -137,7 +137,8 @@ export async function handleSalesSync(request, env, { headers, json, readJson, f
   if (continueHistory) {
     if (!row) return json({ state: 'running' });
     try {
-      if (row.state !== 'running' || now - Date.parse(row.last_success) < 5000) return json({ state: row.state });
+      const resume = row.state === 'provider' && row.payload.history && now - Date.parse(row.last_success) >= fiveMinutes;
+      if (!resume && (row.state !== 'running' || now - Date.parse(row.last_success) < 15000)) return json({ state: row.state });
       const result = await syncSteamWishlists(db, row, settings.steam, now, fetcher);
       await finishSync(db, row, result, now);
       return json({ state: result.state });

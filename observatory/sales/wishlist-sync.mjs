@@ -70,8 +70,14 @@ export async function syncSteamWishlists(_db, { payload }, key, now, fetcher) {
   }
   const read = steamFinancialClient(key, fetcher);
   const batch = steamJobs(daily, history, now);
-  const results = await Promise.allSettled(batch.map(async ({ app, date }) =>
-    steamActivity(await read('GetAppWishlistReporting', { appid: app, date }), app, date)));
+  const results = [];
+  // Keep the burst small and stop issuing requests if Steam asks us to wait.
+  for (let index = 0; index < batch.length; index += 3) {
+    const part = await Promise.allSettled(batch.slice(index, index + 3).map(async ({ app, date }) =>
+      steamActivity(await read('GetAppWishlistReporting', { appid: app, date }), app, date)));
+    results.push(...part);
+    if (part.some(item => item.status === 'rejected')) break;
+  }
   let error;
   let saved = 0;
   for (const [index, result] of results.entries()) {
@@ -84,13 +90,14 @@ export async function syncSteamWishlists(_db, { payload }, key, now, fetcher) {
       if (date >= from) daily[app][date] = adds ?? daily[app][date] ?? null;
       saved++;
     } else {
-      error ??= result.reason;
+      if (!error || result.reason?.message === 'rate-limit') error = result.reason;
     }
   }
   const waiting = steamJobs(daily, history, now).length > 0;
   const state = error ? (error instanceof SalesSyncError ? error.message : 'provider') : waiting ? 'running' : 'ready';
+  const retryAt = state === 'rate-limit' ? Math.max(now + 3 * fiveMinutes, error.retryAt || 0) : now + 60 * 60_000;
   return { payload: { daily, history, from, through }, complete: saved > 0, state,
-    nextAt: error ? now + 60 * 60_000 : waiting ? nextCheck(now) : now + oneDay };
+    nextAt: error ? retryAt : waiting ? nextCheck(now) : now + oneDay };
 }
 
 export function steamWishlistBalance(entry, through) {

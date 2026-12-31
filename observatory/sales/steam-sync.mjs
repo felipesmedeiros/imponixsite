@@ -59,6 +59,12 @@ export function steamFinancialClient(key, fetcher) {
     url.search = new URLSearchParams(params);
     const response = await upstream(fetcher, url, { headers: { 'x-webapi-key': key } });
     if ([401, 403].includes(response.status)) throw new SalesSyncError('permission');
+    if (response.status === 429) {
+      const error = new SalesSyncError('rate-limit');
+      const retry = response.headers.get('Retry-After');
+      error.retryAt = /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry);
+      throw error;
+    }
     if (!response.ok) throw new SalesSyncError('provider');
     const body = await upstreamJson(response);
     if (!body.response || typeof body.response !== 'object') throw new SalesSyncError('format');

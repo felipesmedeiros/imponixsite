@@ -160,6 +160,22 @@ test('Steam balances wait for history, then retain older changes when the additi
   assert.equal(wishlistBalances(migrated.payload, 'steam', now).NOEMA.count, null);
 });
 
+test('Steam pauses history requests on rate limits and retains completed app dates', async () => {
+  const now = Date.now();
+  let calls = 0;
+  const read = async url => {
+    if (++calls === 2) return new Response(null, { status: 429, headers: { 'Retry-After': '1800' } });
+    return Response.json({ response: { appid: url.searchParams.get('appid'), date: url.searchParams.get('date'),
+      wishlist_summary: { wishlist_adds: 1 } } });
+  };
+  const result = await syncSteamWishlists(null, { payload: {} }, financialKey, now, read);
+  assert.equal(calls, 3);
+  assert.equal(result.state, 'rate-limit');
+  assert.ok(result.nextAt >= now + 1800000);
+  assert.equal(wishlistTotals(result.payload, 'steam', now)['Game Store Chronicle'].count, 1);
+  assert.equal(wishlistTotals(result.payload, 'steam', now).NOEMA.count, null);
+});
+
 test('Microsoft balances deduplicate owners, respect purchases, removals and re-additions, and preserve zero', () => {
   const csv = ['ProductId,HashedOwner,AddedDate,PurchasedDate,RemovedDate',
     'A,one,12/1/2026,,', 'A,one,12/1/2026,12/2/2026,', 'A,one,12/3/2026,,',
